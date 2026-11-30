@@ -1,4 +1,10 @@
-import { CSRF_HEADER, type ApiErrorBody, type ApiErrorCode } from '@devascent/domain';
+import { CSRF_HEADER, SESSION_USER_HEADER, type ApiErrorBody, type ApiErrorCode } from '@devascent/domain';
+
+// Per-document identity: retained after expiry so late autosaves cannot become unbound.
+let expectedUserId: string | undefined;
+export function bindSessionUser(id: string): void {
+  expectedUserId = id;
+}
 
 /** Browsers refuse keepalive requests above 64 KB in flight; this leaves room for headers. */
 export const KEEPALIVE_LIMIT_BYTES = 60_000;
@@ -21,6 +27,8 @@ type ApiInit = {
   /** Ask for a request that survives the page closing. Sent without it when the body is too large. */
   keepalive?: boolean;
   signal?: AbortSignal;
+  /** Only the initial session discovery may omit the current identity. */
+  bootstrap?: boolean;
 };
 
 /**
@@ -34,6 +42,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     (text === undefined || new TextEncoder().encode(text).byteLength <= KEEPALIVE_LIMIT_BYTES);
   const headers: Record<string, string> = { Accept: 'application/json', [CSRF_HEADER]: '1' };
   if (text !== undefined) headers['Content-Type'] = 'application/json';
+  if (!init.bootstrap && expectedUserId !== undefined) headers[SESSION_USER_HEADER] = expectedUserId;
 
   let res: Response;
   try {

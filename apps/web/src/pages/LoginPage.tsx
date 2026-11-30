@@ -6,6 +6,7 @@ import styles from './pages.module.css';
 const ERRORS: Record<string, string> = {
   not_allowed: 'This account is not allowed to use DevAscent.',
   invalid_state: 'Sign-in expired. Try again.',
+  access_denied: 'GitHub sign-in was cancelled. Try again when you are ready.',
   github_unavailable: 'GitHub did not answer. Try again in a moment.',
 };
 
@@ -13,6 +14,12 @@ export function LoginPage() {
   const [params] = useSearchParams();
   const session = useSession();
   const next = safeNext(params.get('next') ?? '/');
+  if (session.status === 'unavailable')
+    return (
+      <main className={styles.page}>
+        <p role="alert">Session could not be checked. Reload the page to try again.</p>
+      </main>
+    );
   if (session.status === 'signed-in') return <Navigate to={next} replace />;
   const error = ERRORS[params.get('error') ?? ''];
 

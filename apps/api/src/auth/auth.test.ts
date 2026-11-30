@@ -114,6 +114,15 @@ describe('auth', () => {
     expect(stored.state).toBe(state);
   });
 
+  it('preserves a safe destination on a validated OAuth denial', async () => {
+    const { app } = await start();
+    const { state, cookie } = await beginLogin(app, '/system-design?x=1');
+    const res = await http(app)
+      .get(`/api/auth/github/callback?state=${state}&error=access_denied`)
+      .set('Cookie', cookie);
+    expect(res.headers.location).toBe('http://localhost:5173/login?error=access_denied&next=%2Fsystem-design%3Fx%3D1');
+  });
+
   it('rejects a state that does not match the cookie', async () => {
     const { app, fakes } = await start();
     const { cookie } = await beginLogin(app);
@@ -159,7 +168,7 @@ describe('auth', () => {
     const { app, fakes } = await start({}, { id: 999, login: 'mallory', name: null });
     const { state, cookie } = await beginLogin(app);
     const res = await http(app).get(`/api/auth/github/callback?code=abc&state=${state}`).set('Cookie', cookie);
-    expect(res.headers.location).toBe('http://localhost:5173/login?error=not_allowed');
+    expect(res.headers.location).toBe('http://localhost:5173/login?error=not_allowed&next=%2Fsystem-design');
     expect(fakes.users.upsert).not.toHaveBeenCalled();
     expect(cookieNamed(res.headers, 'devascent_session')).toBeUndefined();
   });
@@ -196,7 +205,7 @@ describe('auth', () => {
     fakes.github.exchangeCode.mockRejectedValueOnce(new Error('GitHub token exchange failed with status 502'));
     const { state, cookie } = await beginLogin(app);
     const res = await http(app).get(`/api/auth/github/callback?code=abc&state=${state}`).set('Cookie', cookie);
-    expect(res.headers.location).toBe('http://localhost:5173/login?error=github_unavailable');
+    expect(res.headers.location).toBe('http://localhost:5173/login?error=github_unavailable&next=%2Fsystem-design');
   });
 
   it('returns the signed-in user', async () => {
@@ -249,9 +258,19 @@ describe('auth', () => {
 
   it('signs out', async () => {
     const { app, fakes } = await start();
-    const res = await http(app).post('/api/auth/logout').set(CSRF_HEADER, '1').set('Cookie', 'devascent_session=abc');
+    fakes.sessions.findAccount.mockResolvedValue({
+      id: 'user-1',
+      name: 'Octo Cat',
+      provider: 'github',
+      providerUserId: '123',
+    });
+    const res = await http(app)
+      .post('/api/auth/logout')
+      .set(CSRF_HEADER, '1')
+      .set('Cookie', 'devascent_session=abc')
+      .set('x-devascent-user', 'user-1');
     expect(res.status).toBe(204);
     expect(fakes.sessions.delete).toHaveBeenCalledWith('abc');
-    expect(cookieNamed(res.headers, 'devascent_session')).toMatch(/Expires=Thu, 01 Jan 1970/);
+    expect(cookieNamed(res.headers, 'devascent_session')).toBeUndefined();
   });
 });

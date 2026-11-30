@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { safeNext, type SessionUser } from '@devascent/domain';
 import { ApiException } from '../common/api-exception';
 import { parseBody } from '../common/parse-body';
-import { Public } from '../common/public.decorator';
+import { AllowIdentityBootstrap, CheckOptionalIdentity, Public } from '../common/public.decorator';
 import { AppConfig } from '../config/env';
 import {
   clearOptions,
@@ -77,6 +77,7 @@ export class AuthController {
   async callback(
     @Query('code') code: unknown,
     @Query('state') state: unknown,
+    @Query('error') error: unknown,
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
@@ -84,25 +85,24 @@ export class AuthController {
     const stored = decodeOauthCookie(readCookie(req, OAUTH_COOKIE));
     res.clearCookie(OAUTH_COOKIE, clearOptions(oauthCookieOptions(this.config.env)));
 
-    if (
-      !stored ||
-      typeof state !== 'string' ||
-      typeof code !== 'string' ||
-      code === '' ||
-      !sameState(state, stored.state)
-    ) {
-      return redirect('/login?error=invalid_state');
-    }
-    if (!this.config.env.github) return redirect('/login?error=github_unavailable');
+    const validState = stored && typeof state === 'string' && sameState(state, stored.state);
+    const loginError = (error: string) => {
+      const next = validState ? safeNext(stored.next) : '/';
+      return redirect(`/login?error=${error}${next === '/' ? '' : `&next=${encodeURIComponent(next)}`}`);
+    };
+    if (!validState) return loginError('invalid_state');
+    if (error === 'access_denied') return loginError('access_denied');
+    if (typeof code !== 'string' || code === '') return loginError('invalid_state');
+    if (!this.config.env.github) return loginError('github_unavailable');
 
     let profile;
     try {
       // The access token lives only inside this request: it is never stored nor logged.
       profile = await this.github.fetchProfile(await this.github.exchangeCode(code));
     } catch {
-      return redirect('/login?error=github_unavailable');
+      return loginError('github_unavailable');
     }
-    if (!this.config.env.allowedGithubIds.has(String(profile.id))) return redirect('/login?error=not_allowed');
+    if (!this.config.env.allowedGithubIds.has(String(profile.id))) return loginError('not_allowed');
 
     const user = await this.users.upsert({
       provider: 'github',
@@ -115,14 +115,15 @@ export class AuthController {
 
   @Public()
   @Throttle(AUTH_RATE_LIMIT)
+  @CheckOptionalIdentity()
   @Post('auth/logout')
   @HttpCode(204)
-  async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+  async logout(@Req() req: Request): Promise<void> {
     const token = readCookie(req, SESSION_COOKIE);
     if (token) await this.sessions.delete(token);
-    res.clearCookie(SESSION_COOKIE, clearOptions(sessionCookieOptions(this.config.env)));
   }
 
+  @AllowIdentityBootstrap()
   @Get('me')
   me(@CurrentUser() user: SessionUser): { user: SessionUser } {
     return { user };

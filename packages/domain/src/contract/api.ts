@@ -24,3 +24,6 @@ export const CSRF_HEADER = 'x-devascent-csrf';
 
 /** Who is signed in, as `GET /api/me` answers it. No e-mail is ever stored (spec §12). */
 export type SessionUser = { id: string; name: string };
+
+/** Expected identity of the UI making an authenticated request (not an authentication credential). */
+export const SESSION_USER_HEADER = 'x-devascent-user';

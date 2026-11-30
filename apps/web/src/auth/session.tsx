@@ -1,11 +1,11 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router';
 import type { SessionUser } from '@devascent/domain';
-import { api } from '../api/client';
+import { api, ApiError, bindSessionUser } from '../api/client';
 import styles from '../pages/pages.module.css';
 
 type Session = {
-  status: 'loading' | 'signed-in' | 'signed-out';
+  status: 'loading' | 'signed-in' | 'signed-out' | 'unavailable';
   user: SessionUser | null;
   /** True once the server ended the session; false if it could not, and the user stays signed in. */
   signOut: () => Promise<boolean>;
@@ -21,10 +21,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    api<{ user: SessionUser }>('/api/me', { signal: controller.signal }).then(
-      ({ user }) => setState({ status: 'signed-in', user }),
-      () => {
-        if (!controller.signal.aborted) setState({ status: 'signed-out', user: null });
+    api<{ user: SessionUser }>('/api/me', { signal: controller.signal, bootstrap: true }).then(
+      ({ user }) => {
+        if (controller.signal.aborted) return;
+        bindSessionUser(user.id);
+        setState({ status: 'signed-in', user });
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted)
+          setState({
+            status: error instanceof ApiError && error.status === 401 ? 'signed-out' : 'unavailable',
+            user: null,
+          });
       },
     );
     return () => controller.abort();
@@ -66,6 +74,12 @@ export function RequireAuth() {
       </main>
     );
   }
+  if (session.status === 'unavailable')
+    return (
+      <main className={styles.page}>
+        <p role="alert">Session could not be checked. Reload the page to try again.</p>
+      </main>
+    );
   if (session.status === 'signed-out') {
     const next = encodeURIComponent(location.pathname + location.search);
     return <Navigate to={`/login?next=${next}`} replace />;

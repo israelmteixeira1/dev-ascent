@@ -40,12 +40,16 @@ describe('problem attempts in PostgreSQL (CI)', () => {
     await ctx.close();
   });
 
-  async function signIn(githubId: string): Promise<string> {
+  async function signIn(githubId: string): Promise<{ cookie: string; userId: string }> {
     const res = await http(app)
       .post('/api/auth/test-login')
       .set(CSRF_HEADER, '1')
       .send({ githubId, name: `User ${githubId}` });
-    return (res.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+    expect(res.status).toBe(204);
+    const cookie = (res.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+    const me = await http(app).get('/api/me').set('Cookie', cookie);
+    expect(me.status).toBe(200);
+    return { cookie, userId: (me.body as { user: { id: string } }).user.id };
   }
 
   const newUser = (id: string) =>
@@ -57,7 +61,8 @@ describe('problem attempts in PostgreSQL (CI)', () => {
     const recorded = await http(app)
       .post('/api/arena/problems/two-sum/attempts')
       .set(CSRF_HEADER, '1')
-      .set('Cookie', alice)
+      .set('Cookie', alice.cookie)
+      .set('x-devascent-user', alice.userId)
       .send({
         startedAt: '2026-11-13T10:00:00.000Z',
         durationSeconds: 900,
@@ -67,11 +72,18 @@ describe('problem attempts in PostgreSQL (CI)', () => {
       });
     expect(recorded.status).toBe(201);
 
-    const aliceView = (await http(app).get('/api/arena/problems/two-sum').set('Cookie', alice)).body as ArenaProblem;
+    const aliceView = (
+      await http(app)
+        .get('/api/arena/problems/two-sum')
+        .set('Cookie', alice.cookie)
+        .set('x-devascent-user', alice.userId)
+    ).body as ArenaProblem;
     expect(aliceView.attempts).toMatchObject([{ outcome: 'failed', failedTest: 'zeros', durationSeconds: 900 }]);
     expect(aliceView.progress.nextReviewAt).toBe('2026-11-14T10:00:00.000Z');
 
-    const bobView = (await http(app).get('/api/arena/problems/two-sum').set('Cookie', bob)).body as ArenaProblem;
+    const bobView = (
+      await http(app).get('/api/arena/problems/two-sum').set('Cookie', bob.cookie).set('x-devascent-user', bob.userId)
+    ).body as ArenaProblem;
     expect(bobView.attempts).toEqual([]);
   });
 

@@ -42,12 +42,14 @@ describe('attempts API', () => {
       .post(path)
       .set(CSRF_HEADER, '1')
       .set('Cookie', COOKIE)
+      .set('x-devascent-user', account.id)
       .send(body as object);
   const put = (path: string, body: unknown) =>
     http(app)
       .put(path)
       .set(CSRF_HEADER, '1')
       .set('Cookie', COOKIE)
+      .set('x-devascent-user', account.id)
       .send(body as object);
   const create = async () => (await post('/api/attempts', { challengeSlug: 'payment-gateway' })).body as Attempt;
   const draft = (rowVersion: number, graph: unknown = emptyGraph(), explanation = '') => ({
@@ -93,7 +95,10 @@ describe('attempts API', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ rowVersion: 2 });
     expect(typeof (res.body as SavedDraft).updatedAt).toBe('string');
-    const reloaded = await http(app).get(`/api/attempts/${attempt.id}`).set('Cookie', COOKIE);
+    const reloaded = await http(app)
+      .get(`/api/attempts/${attempt.id}`)
+      .set('Cookie', COOKIE)
+      .set('x-devascent-user', account.id);
     expect(reloaded.body).toMatchObject({ rowVersion: 2, draft: { explanation: 'First idea', elapsedSeconds: 60 } });
   });
 
@@ -110,13 +115,16 @@ describe('attempts API', () => {
   });
 
   it('answers 404 for an id that is not a UUID', async () => {
-    const res = await http(app).get('/api/attempts/not-a-uuid').set('Cookie', COOKIE);
+    const res = await http(app)
+      .get('/api/attempts/not-a-uuid')
+      .set('Cookie', COOKIE)
+      .set('x-devascent-user', account.id);
     expect(res.status).toBe(404);
   });
 
   it('lists the attempts as summaries', async () => {
     const attempt = await create();
-    const res = await http(app).get('/api/attempts').set('Cookie', COOKIE);
+    const res = await http(app).get('/api/attempts').set('Cookie', COOKIE).set('x-devascent-user', account.id);
     expect(res.status).toBe(200);
     expect(res.body).toEqual([
       {

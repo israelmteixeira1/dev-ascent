@@ -50,9 +50,9 @@ describe('flashcards API', () => {
     await app.close();
   });
 
-  const get = (path: string) => http(app).get(path).set('Cookie', COOKIE);
+  const get = (path: string) => http(app).get(path).set('Cookie', COOKIE).set('x-devascent-user', account.id);
   const send = (method: 'post' | 'put', path: string, body: object = {}) =>
-    http(app)[method](path).set(CSRF_HEADER, '1').set('Cookie', COOKIE).send(body);
+    http(app)[method](path).set(CSRF_HEADER, '1').set('Cookie', COOKIE).set('x-devascent-user', account.id).send(body);
   const due = async (query: string) => (await get(`/api/flashcards/due?${query}`)).body as DueCards;
   const review = (id: string, result: string) => send('post', `/api/flashcards/cards/${id}/review`, { result });
   const later = (days: number) => {
@@ -157,6 +157,7 @@ describe('flashcards API', () => {
       const res = await http(app)
         .post(`/api/flashcards/cards/${CONCEPT}/review`)
         .set('Cookie', COOKIE)
+        .set('x-devascent-user', account.id)
         .send({ result: 'got-it' });
       expect(res.status).toBe(403);
     });

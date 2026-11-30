@@ -25,17 +25,26 @@ describe('attempts in PostgreSQL (CI)', () => {
     await ctx.close();
   });
 
-  /** Signs a test user in and returns the session cookie. */
-  async function signIn(githubId: string): Promise<string> {
+  /** Signs a test user in and returns the session cookie and bootstrapped user ID. */
+  async function signIn(githubId: string): Promise<{ cookie: string; userId: string }> {
     const res = await http(app)
       .post('/api/auth/test-login')
       .set(CSRF_HEADER, '1')
       .send({ githubId, name: `User ${githubId}` });
-    return (res.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+    expect(res.status).toBe(204);
+    const cookie = (res.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+    const me = await http(app).get('/api/me').set('Cookie', cookie);
+    expect(me.status).toBe(200);
+    return { cookie, userId: (me.body as { user: { id: string } }).user.id };
   }
 
-  const saveDraft = (cookie: string, id: string, body: object) =>
-    http(app).put(`/api/attempts/${id}/draft`).set(CSRF_HEADER, '1').set('Cookie', cookie).send(body);
+  const saveDraft = (cookie: { cookie: string; userId: string }, id: string, body: object) =>
+    http(app)
+      .put(`/api/attempts/${id}/draft`)
+      .set(CSRF_HEADER, '1')
+      .set('Cookie', cookie.cookie)
+      .set('x-devascent-user', cookie.userId)
+      .send(body);
 
   it('isolates attempts by user', async () => {
     const alice = await signIn('1');
@@ -43,11 +52,15 @@ describe('attempts in PostgreSQL (CI)', () => {
     const created = await http(app)
       .post('/api/attempts')
       .set(CSRF_HEADER, '1')
-      .set('Cookie', alice)
+      .set('Cookie', alice.cookie)
+      .set('x-devascent-user', alice.userId)
       .send({ challengeSlug: 'payment-gateway' });
     const attempt = created.body as Attempt;
 
-    expect((await http(app).get(`/api/attempts/${attempt.id}`).set('Cookie', bob)).status).toBe(404);
+    expect(
+      (await http(app).get(`/api/attempts/${attempt.id}`).set('Cookie', bob.cookie).set('x-devascent-user', bob.userId))
+        .status,
+    ).toBe(404);
     const write = await saveDraft(bob, attempt.id, {
       graph: emptyGraph(),
       explanation: 'hijack',
@@ -55,9 +68,14 @@ describe('attempts in PostgreSQL (CI)', () => {
       rowVersion: 1,
     });
     expect(write.status).toBe(404);
-    const stillAlice = await http(app).get(`/api/attempts/${attempt.id}`).set('Cookie', alice);
+    const stillAlice = await http(app)
+      .get(`/api/attempts/${attempt.id}`)
+      .set('Cookie', alice.cookie)
+      .set('x-devascent-user', alice.userId);
     expect((stillAlice.body as Attempt).draft.explanation).toBe('');
-    expect((await http(app).get('/api/attempts').set('Cookie', bob)).body).toEqual([]);
+    expect(
+      (await http(app).get('/api/attempts').set('Cookie', bob.cookie).set('x-devascent-user', bob.userId)).body,
+    ).toEqual([]);
   });
 
   it('detects a concurrent save', async () => {
@@ -76,7 +94,8 @@ describe('attempts in PostgreSQL (CI)', () => {
       await http(app)
         .post('/api/attempts')
         .set(CSRF_HEADER, '1')
-        .set('Cookie', cookie)
+        .set('Cookie', cookie.cookie)
+        .set('x-devascent-user', cookie.userId)
         .send({ challengeSlug: 'payment-gateway' })
     ).body as Attempt;
     const graph: ArchitectureGraph = {
@@ -109,7 +128,12 @@ describe('attempts in PostgreSQL (CI)', () => {
     expect(
       (await saveDraft(cookie, attempt.id, { graph, explanation: 'Why', elapsedSeconds: 125, rowVersion: 1 })).status,
     ).toBe(200);
-    const reloaded = (await http(app).get(`/api/attempts/${attempt.id}`).set('Cookie', cookie)).body as Attempt;
+    const reloaded = (
+      await http(app)
+        .get(`/api/attempts/${attempt.id}`)
+        .set('Cookie', cookie.cookie)
+        .set('x-devascent-user', cookie.userId)
+    ).body as Attempt;
     expect(reloaded.draft).toEqual({ graph, explanation: 'Why', elapsedSeconds: 125 });
   });
 
@@ -120,7 +144,8 @@ describe('attempts in PostgreSQL (CI)', () => {
         await http(app)
           .post('/api/attempts')
           .set(CSRF_HEADER, '1')
-          .set('Cookie', cookie)
+          .set('Cookie', cookie.cookie)
+          .set('x-devascent-user', cookie.userId)
           .send({ challengeSlug: 'payment-gateway' })
       ).body as Attempt;
     const older = await create();
@@ -131,7 +156,9 @@ describe('attempts in PostgreSQL (CI)', () => {
       elapsedSeconds: 1,
       rowVersion: 1,
     });
-    const list = (await http(app).get('/api/attempts').set('Cookie', cookie)).body as AttemptSummary[];
+    const list = (
+      await http(app).get('/api/attempts').set('Cookie', cookie.cookie).set('x-devascent-user', cookie.userId)
+    ).body as AttemptSummary[];
     expect(list.map((a) => a.id)).toEqual([older.id, newer.id]);
   });
 });

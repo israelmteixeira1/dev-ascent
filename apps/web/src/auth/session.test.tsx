@@ -26,6 +26,13 @@ describe('session', () => {
     );
   });
 
+  it('reports an unavailable session service without redirecting to login', async () => {
+    mockApi({ 'GET /api/me': { status: 503 } });
+    renderAt('/system-design');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Session could not be checked');
+    expect(screen.queryByRole('link', { name: 'Sign in with GitHub' })).toBeNull();
+  });
+
   it('renders the page for a signed-in user', async () => {
     mockApi({ 'GET /api/me': SIGNED_IN });
     renderAt('/system-design');
@@ -82,6 +89,17 @@ describe('session', () => {
       'href',
       `/api/auth/github?next=${encodeURIComponent(`/system-design/url-shortener/attempts/${id}`)}`,
     );
+  });
+
+  it('binds private requests and logout to the bootstrapped identity', async () => {
+    const spy = mockApi({ 'GET /api/me': SIGNED_IN, 'POST /api/auth/logout': { status: 204 } });
+    renderAt('/');
+    expect(await screen.findByText(/Signed in as Ada Lovelace/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await screen.findByRole('link', { name: 'Sign in with GitHub' });
+    const calls = callsOf(spy);
+    expect(calls.find((call) => call.path === '/api/me')!.headers.get('x-devascent-user')).toBeNull();
+    expect(calls.find((call) => call.path === '/api/auth/logout')!.headers.get('x-devascent-user')).toBe('user-1');
   });
 
   it('signs out', async () => {

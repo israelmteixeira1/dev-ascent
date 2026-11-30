@@ -46,7 +46,7 @@ describe('due API', () => {
     await app.close();
   });
 
-  const get = (path: string) => http(app).get(path).set('Cookie', COOKIE);
+  const get = (path: string) => http(app).get(path).set('Cookie', COOKIE).set('x-devascent-user', account.id);
   const summary = async () => (await get(`/api/due?track=${TRACK}`)).body as DueSummary;
 
   it('requires a session', async () => {

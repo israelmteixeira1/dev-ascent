@@ -31,12 +31,16 @@ describe('card reviews in PostgreSQL (CI)', () => {
     await ctx.close();
   });
 
-  async function signIn(githubId: string): Promise<string> {
+  async function signIn(githubId: string): Promise<{ cookie: string; userId: string }> {
     const res = await http(app)
       .post('/api/auth/test-login')
       .set(CSRF_HEADER, '1')
       .send({ githubId, name: `User ${githubId}` });
-    return (res.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+    expect(res.status).toBe(204);
+    const cookie = (res.headers['set-cookie'] as unknown as string[])[0]!.split(';')[0]!;
+    const me = await http(app).get('/api/me').set('Cookie', cookie);
+    expect(me.status).toBe(200);
+    return { cookie, userId: (me.body as { user: { id: string } }).user.id };
   }
 
   const newUser = (id: string) =>
@@ -48,14 +52,24 @@ describe('card reviews in PostgreSQL (CI)', () => {
     const reviewed = await http(app)
       .post(`/api/flashcards/cards/${CONCEPT}/review`)
       .set(CSRF_HEADER, '1')
-      .set('Cookie', alice)
+      .set('Cookie', alice.cookie)
+      .set('x-devascent-user', alice.userId)
       .send({ result: 'got-it' });
     expect((reviewed.body as StudyCard).progress?.box).toBe(2);
 
-    const bobCard = (await http(app).get(`/api/flashcards/cards/${CONCEPT}`).set('Cookie', bob)).body as StudyCard;
+    const bobCard = (
+      await http(app)
+        .get(`/api/flashcards/cards/${CONCEPT}`)
+        .set('Cookie', bob.cookie)
+        .set('x-devascent-user', bob.userId)
+    ).body as StudyCard;
     expect(bobCard.progress).toBeNull();
-    const bobDue = (await http(app).get('/api/flashcards/due?track=general&limit=200').set('Cookie', bob))
-      .body as DueCards;
+    const bobDue = (
+      await http(app)
+        .get('/api/flashcards/due?track=general&limit=200')
+        .set('Cookie', bob.cookie)
+        .set('x-devascent-user', bob.userId)
+    ).body as DueCards;
     expect(bobDue.cards.map((c) => c.id)).toContain(CONCEPT);
   });
 

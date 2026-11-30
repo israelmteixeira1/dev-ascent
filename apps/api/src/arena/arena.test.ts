@@ -82,9 +82,9 @@ describe('arena API', () => {
     await app.close();
   });
 
-  const get = (path: string) => http(app).get(path).set('Cookie', COOKIE);
+  const get = (path: string) => http(app).get(path).set('Cookie', COOKIE).set('x-devascent-user', account.id);
   const post = (path: string, body: object) =>
-    http(app).post(path).set(CSRF_HEADER, '1').set('Cookie', COOKIE).send(body);
+    http(app).post(path).set(CSRF_HEADER, '1').set('Cookie', COOKIE).set('x-devascent-user', account.id).send(body);
   const list = async () => (await get(`/api/arena/problems?track=${TRACK}`)).body as ProblemSummary[];
   const detail = async (slug = 'two-sum') => (await get(`/api/arena/problems/${slug}`)).body as ArenaProblem;
   const record = (body: object, slug = 'two-sum') => post(`/api/arena/problems/${slug}/attempts`, body);
@@ -208,6 +208,7 @@ describe('arena API', () => {
       const response = await http(app)
         .post('/api/arena/problems/two-sum/attempts')
         .set('Cookie', COOKIE)
+        .set('x-devascent-user', account.id)
         .send(attempt());
       expect(response.status).toBe(403);
     });
