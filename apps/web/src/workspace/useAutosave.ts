@@ -40,10 +40,12 @@ const hasSession = () =>
  * - At most one request is in flight: a change made meanwhile goes out after it, with the new row
  *   version, so a tab never conflicts with itself.
  * - When the tab is hidden or the page goes away, a pending change is sent at once with keepalive.
- *   If a request is still in flight, nothing goes out in parallel: `unsavedChanges` stays true, so
- *   the browser asks before closing.
+ *   If a request is still in flight, the next request waits for its version. A closing page may
+ *   terminate before that queued request runs; a warning or keepalive cannot guarantee delivery.
  * - A conflict or an ended session stops saving until the user decides, or the session is back.
- * - The timer alone never triggers a save; its value travels with the content.
+ * - The timer alone never triggers a save; its value travels with the content. TODO: persist time
+ *   independently without stale content overwrites or conflicts between tabs; time since the last
+ *   content save can be lost, and 'saved' describes content only.
  */
 export function useAutosave(input: Input) {
   const { attemptId, graph, explanation, elapsedSeconds } = input;

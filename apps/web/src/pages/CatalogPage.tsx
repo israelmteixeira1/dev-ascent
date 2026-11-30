@@ -20,8 +20,9 @@ export function CatalogPage() {
       </nav>
       <header className={styles.header}>
         <h1>System Design Lab</h1>
-        <p className={styles.lead}>Pick a challenge. The reference solution only unlocks after you try.</p>
+        <p className={styles.lead}>Pick a challenge and practice your design.</p>
       </header>
+      {attempts === 'error' && <p role="alert">Attempts could not be loaded. Reload the page to try again.</p>}
       <ul className={styles.cards}>
         {listChallenges().map((c) => (
           <li key={c.slug}>
@@ -30,7 +31,7 @@ export function CatalogPage() {
               <span className={styles.cardText}>{c.summary}</span>
               <span className={styles.meta}>
                 <span className={styles.badge}>{c.difficulty}</span>
-                {attempts && <span className={styles.status}>{statusOf(attempts, c.slug)}</span>}
+                {Array.isArray(attempts) && <span className={styles.status}>{statusOf(attempts, c.slug)}</span>}
                 <span>{c.suggestedMinutes} min</span>
                 <span>{c.competencies.map(competencyName).join(' · ')}</span>
               </span>

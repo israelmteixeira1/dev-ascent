@@ -20,7 +20,9 @@ export function ChallengeIntroPage() {
   if (!challenge) return <NotFoundPage title="Challenge not found" />;
 
   // The list comes most recently updated first.
-  const latestDraft = attempts?.find((a) => a.challengeSlug === challenge.slug && a.status === 'draft');
+  const latestDraft = (Array.isArray(attempts) ? attempts : []).find(
+    (a) => a.challengeSlug === challenge.slug && a.status === 'draft',
+  );
   const start = () => {
     setStarting(true);
     setError(null);
@@ -78,8 +80,8 @@ export function ChallengeIntroPage() {
       </section>
 
       <footer className={styles.actions}>
-        <p className={styles.notice}>Reference unlocks after you submit</p>
-        {attempts && (
+        {attempts === 'error' && <p role="alert">Attempts could not be loaded. Reload the page to try again.</p>}
+        {Array.isArray(attempts) && (
           <div className={styles.buttons}>
             {latestDraft ? (
               <>

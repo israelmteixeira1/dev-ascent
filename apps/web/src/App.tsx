@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router';
 import { ArenaPage } from './arena/ArenaPage';
 import { ProblemPage } from './arena/ProblemPage';
@@ -11,7 +12,10 @@ import { HomePage } from './pages/HomePage';
 import { HowSimulationWorksPage } from './pages/HowSimulationWorksPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
-import { WorkspacePage } from './pages/WorkspacePage';
+
+const WorkspacePage = lazy(() =>
+  import('./pages/WorkspacePage').then(({ WorkspacePage }) => ({ default: WorkspacePage })),
+);
 
 export function App() {
   return (
@@ -29,7 +33,14 @@ export function App() {
             <Route path="/system-design" element={<CatalogPage />} />
             <Route path="/system-design/how-simulation-works" element={<HowSimulationWorksPage />} />
             <Route path="/system-design/:slug" element={<ChallengeIntroPage />} />
-            <Route path="/system-design/:slug/attempts/:attemptId" element={<WorkspacePage />} />
+            <Route
+              path="/system-design/:slug/attempts/:attemptId"
+              element={
+                <Suspense fallback={<main role="status">Loading workspace…</main>}>
+                  <WorkspacePage />
+                </Suspense>
+              }
+            />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
         </Routes>

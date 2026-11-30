@@ -90,6 +90,16 @@ describe('useAutosave', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
+  it('does not save timer-only changes even at checkpoint or pagehide', async () => {
+    const { spy, rerender } = setup(() => Promise.resolve(saved(2)));
+    rerender({ graph: EMPTY, explanation: '', elapsedSeconds: 60 });
+    await advance(1000);
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
   it('sends the current elapsed time with the content', async () => {
     const { spy, rerender } = setup(() => Promise.resolve(saved(2)));
     rerender({ graph: EMPTY, explanation: 'Shard by merchant', elapsedSeconds: 42 });

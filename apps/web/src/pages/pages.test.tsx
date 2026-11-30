@@ -56,11 +56,25 @@ describe('pages', () => {
       [`GET /api/attempts/${created.id}`]: { body: created },
     });
     renderAt('/system-design/payment-gateway');
-    expect(await screen.findByText('Reference unlocks after you submit')).toBeInTheDocument();
-    expect(screen.getByText('≥ 99.95%')).toBeInTheDocument();
+    expect(await screen.findByText('≥ 99.95%')).toBeInTheDocument();
+    expect(screen.queryByText(/reference unlocks/i)).not.toBeInTheDocument();
     await userEvent.click(await screen.findByRole('button', { name: 'Start attempt' }));
     expect(await screen.findByRole('button', { name: /Run simulation/ })).toBeInTheDocument();
     expect(callsOf(spy).find((call) => call.method === 'POST')?.body).toEqual({ challengeSlug: 'payment-gateway' });
+  });
+
+  it('reports attempts loading failure instead of offering a new attempt', async () => {
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/attempts': { status: 503 } });
+    renderAt('/system-design/payment-gateway');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Attempts could not be loaded');
+    expect(screen.queryByRole('button', { name: 'Start attempt' })).toBeNull();
+  });
+
+  it('does not claim a reference solution unlocks in the catalog', async () => {
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/attempts': { body: [] } });
+    renderAt('/system-design');
+    await screen.findByText('Payment gateway');
+    expect(screen.queryByText(/reference solution/i)).toBeNull();
   });
 
   it('intro offers to continue the latest draft', async () => {
