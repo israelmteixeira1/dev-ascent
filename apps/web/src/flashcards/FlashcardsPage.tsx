@@ -90,7 +90,9 @@ export function FlashcardsPage() {
                 <Link className={pages.card} to={reviewPath(track.slug, d.deck)}>
                   <span className={pages.cardTitle}>{deckTitle(d.deck)}</span>
                   <span className={pages.meta}>
-                    <span>{d.total} cards</span>
+                    <span>
+                      {d.total} {d.total === 1 ? 'card' : 'cards'}
+                    </span>
                     <span>{d.due} due</span>
                     <span>{d.new} new</span>
                     {d.draft > 0 && <span className={styles.draft}>{d.draft} draft</span>}

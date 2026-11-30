@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router';
 import { FLASHCARD_LIMITS, type ReviewResult, type StudyCard } from '@devascent/domain';
 import { ApiError } from '../api/client';
 import { markCardReviewed, reportCardIssue, reviewCard, saveCardNotes } from '../api/flashcards';
@@ -6,6 +7,7 @@ import { useSession } from '../auth/session';
 import { deckTitle } from '../content/tracks';
 import { Timer } from '../workspace/Timer';
 import { useActiveTimer } from '../workspace/useActiveTimer';
+import { useUnsavedWarning } from '../workspace/useUnsavedWarning';
 import pages from '../pages/pages.module.css';
 import styles from './flashcards.module.css';
 
@@ -25,13 +27,13 @@ const TYPE_LABELS: Record<StudyCard['type'], string> = {
 };
 
 /** Runs an API call; a 401 ends the session, any other failure answers false. */
-function useApiCall() {
+function useApiCall(onUnauthorized?: () => void) {
   const { expire } = useSession();
   return async <T,>(run: () => Promise<T>): Promise<T | null> => {
     try {
       return await run();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) expire();
+      if (error instanceof ApiError && error.status === 401) (onUnauthorized ?? expire)();
       return null;
     }
   };
@@ -46,14 +48,72 @@ type Props = {
 };
 
 export function StudyCardView({ card, onChange, onRated }: Props) {
-  const call = useApiCall();
+  const { user, expire } = useSession();
+  const location = useLocation();
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const draftKey = JSON.stringify(['flashcards-star-draft', user?.id, card.id]);
+  const [storageFailed, setStorageFailed] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const [rating, setRating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notes, setNotes] = useState(() => {
+    if (card.type !== 'behavioral' || !user) return card.progress?.notes ?? '';
+    try {
+      return sessionStorage.getItem(draftKey) ?? card.progress?.notes ?? '';
+    } catch {
+      return card.progress?.notes ?? '';
+    }
+  });
+  const [notesStatus, setNotesStatus] = useState<'idle' | 'saving' | 'error'>('idle');
+  const dirty = card.type === 'behavioral' && notes !== (card.progress?.notes ?? '');
+  const dirtyRef = useRef(dirty);
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  }, [dirty]);
+  const onUnauthorized = () => {
+    if (dirtyRef.current) setSessionExpired(true);
+    else expire();
+  };
+  const call = useApiCall(onUnauthorized);
+  useUnsavedWarning(dirty);
+
+  const updateNotes = (value: string) => {
+    dirtyRef.current = card.type === 'behavioral' && value !== (card.progress?.notes ?? '');
+    setNotes(value);
+    try {
+      if (!user) throw new Error('No user');
+      if (value === (card.progress?.notes ?? '')) sessionStorage.removeItem(draftKey);
+      else sessionStorage.setItem(draftKey, value);
+      setStorageFailed(false);
+    } catch {
+      setStorageFailed(true);
+    }
+  };
+
+  const saveNotes = async () => {
+    setNotesStatus('saving');
+    const updated = await call(() => saveCardNotes(card, notes));
+    if (!updated) {
+      setNotesStatus('error');
+      return false;
+    }
+    try {
+      sessionStorage.removeItem(draftKey);
+    } catch {
+      setStorageFailed(true);
+    }
+    onChange(updated);
+    setNotesStatus('idle');
+    return true;
+  };
 
   const rate = async (result: ReviewResult) => {
     setRating(true);
     setError(null);
+    if (card.type === 'behavioral' && notes !== (card.progress?.notes ?? '') && !(await saveNotes())) {
+      setRating(false);
+      return;
+    }
     const saved = await call(() => reviewCard(card, result));
     if (saved) return onRated(result);
     setRating(false);
@@ -82,7 +142,30 @@ export function StudyCardView({ card, onChange, onRated }: Props) {
             <>
               <p className={pages.notice}>No model answer: build your own story with STAR.</p>
               <KeyPoints title="Hints" points={card.keyPoints} />
-              <StarNotes card={card} onChange={onChange} />
+              <StarNotes
+                card={card}
+                notes={notes}
+                setNotes={updateNotes}
+                status={notesStatus}
+                busy={rating}
+                expired={sessionExpired}
+                save={saveNotes}
+              />
+              {sessionExpired && (
+                <p role="alert">
+                  Your session expired. Copy your story before signing in, especially on a shared device.{' '}
+                  <a href={`/api/auth/github?next=${encodeURIComponent(location.pathname + location.search)}`}>
+                    Sign in
+                  </a>
+                </p>
+              )}
+              {notes !== (card.progress?.notes ?? '') && (
+                <p role="status">
+                  {storageFailed
+                    ? 'This draft could not be kept in this tab. Copy or save it before leaving.'
+                    : 'Unsaved draft kept in this tab for this account. Anyone with access to this browser can inspect it. Save notes to keep it on the server.'}
+                </p>
+              )}
             </>
           ) : (
             <>
@@ -98,7 +181,7 @@ export function StudyCardView({ card, onChange, onRated }: Props) {
                 key={result}
                 type="button"
                 className={`${pages.secondary} ${styles[result]}`}
-                disabled={rating}
+                disabled={rating || notesStatus === 'saving' || sessionExpired}
                 onClick={() => void rate(result)}
               >
                 {label}
@@ -110,7 +193,7 @@ export function StudyCardView({ card, onChange, onRated }: Props) {
               {error}
             </p>
           )}
-          <ContentCheck card={card} onChange={onChange} />
+          {!sessionExpired && <ContentCheck card={card} onChange={onChange} onUnauthorized={onUnauthorized} />}
         </>
       )}
     </article>
@@ -149,19 +232,24 @@ function ExplainOutLoud({ onDone }: { onDone: () => void }) {
   );
 }
 
-function StarNotes({ card, onChange }: { card: StudyCard; onChange: (card: StudyCard) => void }) {
-  const call = useApiCall();
+function StarNotes({
+  card,
+  notes,
+  setNotes,
+  status,
+  busy,
+  expired,
+  save,
+}: {
+  card: StudyCard;
+  notes: string;
+  setNotes: (notes: string) => void;
+  status: 'idle' | 'saving' | 'error';
+  busy: boolean;
+  expired: boolean;
+  save: () => Promise<boolean>;
+}) {
   const saved = card.progress?.notes ?? '';
-  const [notes, setNotes] = useState(saved);
-  const [status, setStatus] = useState<'idle' | 'saving' | 'error'>('idle');
-
-  const save = async () => {
-    setStatus('saving');
-    const updated = await call(() => saveCardNotes(card, notes));
-    if (!updated) return setStatus('error');
-    setStatus('idle');
-    onChange(updated);
-  };
 
   return (
     <section className={styles.notes}>
@@ -172,13 +260,14 @@ function StarNotes({ card, onChange }: { card: StudyCard; onChange: (card: Study
         maxLength={FLASHCARD_LIMITS.maxNotesLength}
         placeholder={'Situation:\nTask:\nAction:\nResult:'}
         value={notes}
+        disabled={busy || status === 'saving'}
         onChange={(e) => setNotes(e.target.value)}
       />
       <div className={pages.buttons}>
         <button
           type="button"
           className={pages.secondary}
-          disabled={status === 'saving' || notes === saved}
+          disabled={busy || expired || status === 'saving' || notes === saved}
           onClick={() => void save()}
         >
           Save notes
@@ -195,8 +284,16 @@ function StarNotes({ card, onChange }: { card: StudyCard; onChange: (card: Study
 }
 
 /** "Mark as reviewed" for drafts and "Report an error" for any card. Both only touch the database. */
-function ContentCheck({ card, onChange }: { card: StudyCard; onChange: (card: StudyCard) => void }) {
-  const call = useApiCall();
+function ContentCheck({
+  card,
+  onChange,
+  onUnauthorized,
+}: {
+  card: StudyCard;
+  onChange: (card: StudyCard) => void;
+  onUnauthorized: () => void;
+}) {
+  const call = useApiCall(onUnauthorized);
   const reported = card.progress?.issueNote ?? '';
   const [reporting, setReporting] = useState(false);
   const [note, setNote] = useState(reported);

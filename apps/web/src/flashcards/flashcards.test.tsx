@@ -55,6 +55,7 @@ const bodiesOf = (spy: ReturnType<typeof mockApi>, method: string, p: string) =>
 
 afterEach(() => {
   vi.useRealTimers();
+  sessionStorage.clear();
 });
 
 describe('flashcards home', () => {
@@ -80,6 +81,13 @@ describe('flashcards home', () => {
       'href',
       '/flashcards/review?track=general',
     );
+  });
+
+  it('uses singular for a deck with one card', async () => {
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/flashcards/decks': { body: [{ ...decks[0], total: 1, due: 1 }] } });
+    renderAt('/flashcards');
+    expect(await screen.findByRole('link', { name: /Hash maps/ })).toHaveTextContent('1 card1 due');
+    expect(screen.getByText('1 card due today.')).toBeInTheDocument();
   });
 
   it('asks for the decks of the track picked', async () => {
@@ -242,6 +250,183 @@ describe('review session', () => {
     renderAt('/flashcards/review?track=general');
     await userEvent.click(await screen.findByRole('button', { name: 'Show answer now' }));
     expect(screen.getByText(EXPLAIN.answer)).toBeInTheDocument();
+  });
+
+  it('saves unsaved STAR notes before advancing on a rating', async () => {
+    const spy = mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/flashcards/due': { body: due([BEHAVIORAL, OTHER]) },
+      [`PUT ${path(BEHAVIORAL, 'notes')}`]: changed(BEHAVIORAL, {}),
+      [`POST ${path(BEHAVIORAL, 'review')}`]: { body: BEHAVIORAL },
+    });
+    renderAt('/flashcards/review?track=general');
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your story' }), 'My story');
+    await userEvent.click(screen.getByRole('button', { name: 'Got it' }));
+    await screen.findByRole('heading', { name: OTHER.question });
+    expect(bodiesOf(spy, 'PUT', path(BEHAVIORAL, 'notes'))).toEqual([{ notes: 'My story' }]);
+    expect(
+      callsOf(spy)
+        .map((c) => c.path)
+        .indexOf(path(BEHAVIORAL, 'notes')),
+    ).toBeLessThan(
+      callsOf(spy)
+        .map((c) => c.path)
+        .indexOf(path(BEHAVIORAL, 'review')),
+    );
+  });
+
+  it('keeps the story and card if saving notes fails, and retries before rating', async () => {
+    let fail = true;
+    const spy = mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/flashcards/due': { body: due([BEHAVIORAL, OTHER]) },
+      [`PUT ${path(BEHAVIORAL, 'notes')}`]: () => (fail ? { status: 503, body: null } : changed(BEHAVIORAL, {})),
+      [`POST ${path(BEHAVIORAL, 'review')}`]: { body: BEHAVIORAL },
+    });
+    renderAt('/flashcards/review?track=general');
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your story' }), 'My story');
+    await userEvent.click(screen.getByRole('button', { name: 'Hard' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The notes could not be saved');
+    expect(screen.getByRole('textbox', { name: 'Your story' })).toHaveValue('My story');
+    expect(screen.getByRole('heading', { name: BEHAVIORAL.question })).toBeInTheDocument();
+    expect(bodiesOf(spy, 'POST', path(BEHAVIORAL, 'review'))).toEqual([]);
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Hard' }));
+    await screen.findByRole('heading', { name: OTHER.question });
+    expect(bodiesOf(spy, 'PUT', path(BEHAVIORAL, 'notes'))).toEqual([{ notes: 'My story' }, { notes: 'My story' }]);
+    expect(bodiesOf(spy, 'POST', path(BEHAVIORAL, 'review'))).toEqual([{ result: 'hard' }]);
+  });
+
+  it('disables rating and editing while a manual notes save is pending', async () => {
+    let finish: (reply: { body: StudyCard }) => void = () => {};
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/flashcards/due': { body: due([BEHAVIORAL]) },
+      [`PUT ${path(BEHAVIORAL, 'notes')}`]: () => new Promise((resolve) => (finish = resolve)),
+    });
+    renderAt('/flashcards/review?track=general');
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your story' }), 'My story');
+    await userEvent.click(screen.getByRole('button', { name: 'Save notes' }));
+    expect(screen.getByRole('button', { name: 'Got it' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Your story' })).toBeDisabled();
+    await act(async () => {
+      finish({ body: BEHAVIORAL });
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('button', { name: 'Got it' })).toBeEnabled();
+  });
+
+  it('restores an unsaved story after navigating away and back', async () => {
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/flashcards/due': { body: due([BEHAVIORAL]) },
+      'GET /api/flashcards/decks': { body: [] },
+    });
+    function ReturnToReview() {
+      const navigate = useNavigate();
+      return <button onClick={() => void navigate('/flashcards/review?track=general')}>Return to review</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/flashcards/review?track=general']}>
+        <App />
+        <ReturnToReview />
+      </MemoryRouter>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your story' }), 'Unsaved story');
+    await userEvent.click(screen.getByRole('link', { name: 'Flashcards' }));
+    await screen.findByRole('heading', { name: 'Flashcards' });
+    await userEvent.click(screen.getByRole('button', { name: 'Return to review' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    expect(screen.getByRole('textbox', { name: 'Your story' })).toHaveValue('Unsaved story');
+  });
+
+  it('keeps the story visible and explains expiration when saving returns 401', async () => {
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/flashcards/due': { body: due([BEHAVIORAL]) },
+      [`PUT ${path(BEHAVIORAL, 'notes')}`]: { status: 401, body: null },
+    });
+    renderAt('/flashcards/review?track=general');
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your story' }), 'Private story');
+    await userEvent.click(screen.getByRole('button', { name: 'Save notes' }));
+    expect(await screen.findByText(/session expired/i)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Your story' })).toHaveValue('Private story');
+    expect(screen.getByRole('link', { name: /sign in/i })).toBeInTheDocument();
+  });
+
+  it('keeps a story typed while a content request is pending when it returns 401', async () => {
+    let finish: (reply: { status: number; body: null }) => void = () => {};
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/flashcards/due': { body: due([BEHAVIORAL]) },
+      [`PUT ${path(BEHAVIORAL, 'issue')}`]: () => new Promise((resolve) => (finish = resolve)),
+    });
+    renderAt('/flashcards/review?track=general');
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Report an error' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'What is wrong with this card?' }), 'Issue');
+    await userEvent.click(screen.getByRole('button', { name: 'Send report' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your story' }), 'New story');
+    act(() => {
+      finish({ status: 401, body: null });
+    });
+    expect(await screen.findByText(/session expired/i)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Your story' })).toHaveValue('New story');
+  });
+
+  it('restores a draft only for its original account after sign-in', async () => {
+    let currentUser = 'user-1';
+    mockApi({
+      'GET /api/me': () => ({ body: { user: { id: currentUser, name: 'User' } } }),
+      'GET /api/flashcards/due': { body: due([BEHAVIORAL]) },
+    });
+    const first = renderAt('/flashcards/review?track=general');
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your story' }), 'Private story');
+    first.unmount();
+    currentUser = 'user-2';
+    const second = renderAt('/flashcards/review?track=general');
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    expect(screen.getByRole('textbox', { name: 'Your story' })).toHaveValue('');
+    second.unmount();
+    currentUser = 'user-1';
+    renderAt('/flashcards/review?track=general');
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    expect(screen.getByRole('textbox', { name: 'Your story' })).toHaveValue('Private story');
+  });
+
+  it('warns when tab storage is unavailable', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota');
+    });
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/flashcards/due': { body: due([BEHAVIORAL]) } });
+    renderAt('/flashcards/review?track=general');
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your story' }), 'Story');
+    expect(screen.getByText(/could not be kept in this tab/i)).toBeInTheDocument();
+    vi.restoreAllMocks();
+  });
+
+  it('warns before unloading only while STAR notes are unsaved', async () => {
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/flashcards/due': { body: due([BEHAVIORAL]) } });
+    renderAt('/flashcards/review?track=general');
+    await userEvent.click(await screen.findByRole('button', { name: 'Show answer' }));
+    const unload = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(unload()).toBe(false);
+    const notes = screen.getByRole('textbox', { name: 'Your story' });
+    await userEvent.type(notes, 'My story');
+    expect(unload()).toBe(true);
+    await userEvent.clear(notes);
+    expect(unload()).toBe(false);
   });
 
   it('keeps STAR notes on a behavioral card, which has no model answer', async () => {
