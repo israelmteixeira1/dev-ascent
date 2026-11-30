@@ -42,13 +42,13 @@ export function newline(value: string, start: number, end: number): Edit {
   return { value: value.slice(0, start) + insert + value.slice(end), start: cursor, end: cursor };
 }
 
-type Props = { id: string; value: string; onChange: (value: string) => void; describedBy?: string };
+type Props = { id: string; value: string; onChange: (value: string) => void; describedBy?: string; readOnly?: boolean };
 
 /**
  * A plain textarea that indents like a code editor. Tab never traps the keyboard: Esc, then Tab,
  * leaves the editor.
  */
-export function CodeEditor({ id, value, onChange, describedBy }: Props) {
+export function CodeEditor({ id, value, onChange, describedBy, readOnly }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const selection = useRef<{ start: number; end: number } | null>(null);
   const leaving = useRef(false);
@@ -67,6 +67,7 @@ export function CodeEditor({ id, value, onChange, describedBy }: Props) {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (readOnly) return;
     const wasLeaving = leaving.current;
     leaving.current = event.key === 'Escape';
     if (event.key === 'Tab' && !wasLeaving) {
@@ -85,6 +86,7 @@ export function CodeEditor({ id, value, onChange, describedBy }: Props) {
       id={id}
       className={styles.editor}
       value={value}
+      readOnly={readOnly}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={onKeyDown}
       aria-describedby={describedBy}

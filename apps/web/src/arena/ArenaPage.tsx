@@ -80,15 +80,15 @@ export function ArenaPage() {
               ? 'No review due today.'
               : `${due.length} ${due.length === 1 ? 'problem' : 'problems'} to review today.`}
           </p>
-          <ProblemList title="Priority list" problems={problems.filter((p) => p.priority === 1)} />
-          <ProblemList title="Backlog" problems={problems.filter((p) => p.priority === 2)} />
+          <ProblemList title="Priority list" problems={problems.filter((p) => p.priority === 1)} track={track.slug} />
+          <ProblemList title="Backlog" problems={problems.filter((p) => p.priority === 2)} track={track.slug} />
         </>
       )}
     </main>
   );
 }
 
-function ProblemList({ title, problems }: { title: string; problems: ProblemSummary[] }) {
+function ProblemList({ title, problems, track }: { title: string; problems: ProblemSummary[]; track: string }) {
   if (problems.length === 0) return null;
   return (
     <section className={pages.section} aria-label={title}>
@@ -96,7 +96,7 @@ function ProblemList({ title, problems }: { title: string; problems: ProblemSumm
       <ul className={styles.problems}>
         {problems.map((p) => (
           <li key={p.slug}>
-            <Link className={styles.problem} to={`/arena/${p.slug}`}>
+            <Link className={styles.problem} to={`/arena/${p.slug}?${new URLSearchParams({ track })}`}>
               <span className={styles.problemTitle}>{p.title}</span>
               <span className={pages.meta}>
                 <span className={`${styles.difficulty} ${styles[p.difficulty]}`}>{p.difficulty}</span>

@@ -1,6 +1,6 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useNavigate } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArenaProblem, ProblemAttempt, ProblemSummary, RunReport } from '@devascent/domain';
 import { App } from '../App';
@@ -94,6 +94,7 @@ const openTwoSum = async (problem: ArenaProblem = TWO_SUM, handlers: Parameters<
   const spy = mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/arena/problems/two-sum': { body: problem }, ...handlers });
   renderAt('/arena/two-sum');
   await screen.findByRole('heading', { name: 'Two Sum', level: 1 });
+  await screen.findByRole('textbox', { name: 'Your solution (Python)' });
   return spy;
 };
 
@@ -101,10 +102,38 @@ const editor = () => screen.getByRole('textbox', { name: 'Your solution (Python)
 
 beforeEach(() => {
   localStorage.clear();
+  const tails = new Map<string, Promise<unknown>>();
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: (name: string, options: LockOptions | (() => unknown), cb?: () => unknown) => {
+        const callback = typeof options === 'function' ? options : cb!;
+        const signal = typeof options === 'function' ? undefined : options.signal;
+        const prior = tails.get(name) ?? Promise.resolve();
+        const result = prior
+          .catch(() => {})
+          .then(() => {
+            if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+            return callback();
+          });
+        tails.set(name, result);
+        void result.then(
+          () => {
+            if (tails.get(name) === result) tails.delete(name);
+          },
+          () => {
+            if (tails.get(name) === result) tails.delete(name);
+          },
+        );
+        return result;
+      },
+    },
+  });
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  delete (navigator as { locks?: LockManager }).locks;
 });
 
 describe('arena list', () => {
@@ -140,7 +169,7 @@ describe('arena list', () => {
     renderAt('/arena?track=telnyx-ai-fde');
     const priority = await screen.findByRole('region', { name: 'Priority list' });
     const twoSum = within(priority).getByRole('link', { name: /Two Sum/ });
-    expect(twoSum).toHaveAttribute('href', '/arena/two-sum');
+    expect(twoSum).toHaveAttribute('href', '/arena/two-sum?track=telnyx-ai-fde');
     expect(twoSum).toHaveTextContent('easyhash-mapUnverifiedDue');
     const lru = within(priority).getByRole('link', { name: /LRU Cache/ });
     expect(lru).toHaveTextContent('Next review Nov 18, 2026');
@@ -148,6 +177,20 @@ describe('arena list', () => {
     expect(within(screen.getByRole('region', { name: 'Backlog' })).getByRole('link')).toHaveTextContent('New');
     expect(screen.getByText('1 problem to review today.')).toBeInTheDocument();
     expect(callsOf(spy).some((c) => c.path === '/api/arena/problems')).toBe(true);
+  });
+
+  it('returns to the selected track through the problem breadcrumb', async () => {
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/arena/problems': { body: problems },
+      'GET /api/arena/problems/two-sum': { body: TWO_SUM },
+    });
+    renderAt('/arena?track=telnyx-ai-fde');
+    await userEvent.click(await screen.findByRole('link', { name: /Two Sum/ }));
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    await userEvent.click(screen.getByRole('link', { name: 'LeetCode Arena' }));
+    expect(await screen.findByRole('combobox', { name: 'Track' })).toHaveValue('telnyx-ai-fde');
   });
 
   it('offers to try again when the list fails to load', async () => {
@@ -278,6 +321,279 @@ describe('arena problem', () => {
     expect(screen.getByRole('textbox', { name: 'Where did you get stuck?' })).toHaveValue('');
   });
 
+  it('keeps the current problem visible when a previous problem save finishes late', async () => {
+    let resolveSave!: (reply: { status: number; body: ProblemAttempt }) => void;
+    const pending = new Promise<{ status: number; body: ProblemAttempt }>((resolve) => {
+      resolveSave = resolve;
+    });
+    const other = { ...TWO_SUM, slug: 'other', title: 'Other problem' };
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/arena/problems/two-sum': { body: TWO_SUM },
+      'GET /api/arena/problems/other': { body: other },
+      'GET /api/arena/problems': { body: [summary({ slug: 'other', title: 'Other problem' })] },
+      'POST /api/arena/problems/two-sum/attempts': () => pending,
+    });
+    function Navigate() {
+      const navigate = useNavigate();
+      return <button onClick={() => void navigate('/arena/other')}>Navigate directly</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/arena/two-sum']}>
+        <Navigate />
+        <App />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    await userEvent.click(screen.getByRole('button', { name: 'Save attempt' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Navigate directly' }));
+    await screen.findByRole('heading', { name: 'Other problem' });
+    await act(async () => {
+      resolveSave({ status: 201, body: SAVED });
+      await pending;
+    });
+    expect(screen.getByRole('heading', { name: 'Other problem' })).toBeInTheDocument();
+    expect(screen.queryByText(/Loading the problem/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Attempt saved/)).not.toBeInTheDocument();
+  });
+
+  it.each(['save', 'run'])(
+    'does not expire the session when %s returns 401 after leaving the problem',
+    async (action) => {
+      let resolveSave!: (reply: { status: number; body: null }) => void;
+      const pending = new Promise<{ status: number; body: null }>((resolve) => {
+        resolveSave = resolve;
+      });
+      mockApi({
+        'GET /api/me': SIGNED_IN,
+        'GET /api/arena/problems/two-sum': { body: TWO_SUM },
+        'GET /api/arena/problems/other': { body: { ...TWO_SUM, slug: 'other', title: 'Other problem' } },
+        'POST /api/arena/problems/two-sum/attempts': () => pending,
+        'POST /api/arena/problems/two-sum/run': () => pending,
+      });
+      function Navigate() {
+        const navigate = useNavigate();
+        return <button onClick={() => void navigate('/arena/other')}>Other</button>;
+      }
+      render(
+        <MemoryRouter initialEntries={['/arena/two-sum']}>
+          <Navigate />
+          <App />
+        </MemoryRouter>,
+      );
+      await screen.findByRole('heading', { name: 'Two Sum' });
+      await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+      await userEvent.click(screen.getByRole('button', { name: action === 'save' ? 'Save attempt' : 'Run' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Other' }));
+      await screen.findByRole('heading', { name: 'Other problem' });
+      await act(async () => {
+        resolveSave({ status: 401, body: null });
+        await pending;
+      });
+      expect(screen.getByRole('heading', { name: 'Other problem' })).toBeInTheDocument();
+    },
+  );
+
+  it('preserves the draft when a save succeeds after leaving the problem', async () => {
+    let resolveSave!: (reply: { status: number; body: ProblemAttempt }) => void;
+    const pending = new Promise<{ status: number; body: ProblemAttempt }>((resolve) => {
+      resolveSave = resolve;
+    });
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/arena/problems/two-sum': { body: TWO_SUM },
+      'GET /api/arena/problems/other': { body: { ...TWO_SUM, slug: 'other', title: 'Other problem' } },
+      'POST /api/arena/problems/two-sum/attempts': () => pending,
+    });
+    function Navigate() {
+      const navigate = useNavigate();
+      return <button onClick={() => void navigate('/arena/other')}>Other</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/arena/two-sum']}>
+        <Navigate />
+        <App />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    await userEvent.click(screen.getByRole('button', { name: 'Save attempt' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Other' }));
+    await screen.findByRole('heading', { name: 'Other problem' });
+    expect(localStorage.getItem(draftKey('user-1', 'two-sum'))).not.toBeNull();
+    await act(async () => {
+      resolveSave({ status: 201, body: SAVED });
+      await pending;
+    });
+    expect(localStorage.getItem(draftKey('user-1', 'two-sum'))).not.toBeNull();
+  });
+
+  it('keeps another open practice after the first practice is saved', async () => {
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/arena/problems/two-sum': { body: TWO_SUM },
+      'POST /api/arena/problems/two-sum/attempts': { status: 201, body: SAVED },
+    });
+    const first = renderAt('/arena/two-sum');
+    await within(first.container).findByRole('heading', { name: 'Two Sum' });
+    await vi.waitFor(() => expect(first.container.querySelector('#solution')).not.toBeNull());
+    const second = renderAt('/arena/two-sum');
+    await within(second.container).findByRole('heading', { name: 'Two Sum' });
+    await vi.waitFor(() => expect(second.container.querySelector('#solution')).not.toBeNull());
+    const secondEditor = second.container.querySelector<HTMLTextAreaElement>('#solution')!;
+    await userEvent.clear(secondEditor);
+    await userEvent.type(secondEditor, 'other tab work');
+    await userEvent.click(within(first.container).getByRole('button', { name: 'Save attempt' }));
+    await within(first.container).findByText('Used the same index twice.');
+    second.unmount();
+    const reopened = renderAt('/arena/two-sum');
+    await within(reopened.container).findByRole('heading', { name: 'Two Sum' });
+    await vi.waitFor(() => expect(reopened.container.querySelector('#solution')).not.toBeNull());
+    expect(reopened.container.querySelector('#solution')).toHaveValue('other tab work');
+  });
+
+  it('does not overwrite another open practice when an older timer ticks', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/arena/problems/two-sum': { body: TWO_SUM },
+    });
+    const first = renderAt('/arena/two-sum');
+    await within(first.container).findByRole('heading', { name: 'Two Sum' });
+    await vi.waitFor(() => expect(first.container.querySelector('#solution')).not.toBeNull());
+    const second = renderAt('/arena/two-sum');
+    await within(second.container).findByRole('heading', { name: 'Two Sum' });
+    await vi.waitFor(() => expect(second.container.querySelector('#solution')).not.toBeNull());
+    const secondEditor = second.container.querySelector<HTMLTextAreaElement>('#solution')!;
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    await user.clear(secondEditor);
+    await user.type(secondEditor, 'other practice work');
+    second.unmount();
+    await act(() => {
+      vi.advanceTimersByTime(1_000);
+      return Promise.resolve();
+    });
+    first.unmount();
+    const reopened = renderAt('/arena/two-sum');
+    await within(reopened.container).findByRole('heading', { name: 'Two Sum' });
+    await vi.waitFor(() => expect(reopened.container.querySelector('#solution')).not.toBeNull());
+    expect(reopened.container.querySelector('#solution')).toHaveValue('other practice work');
+  });
+
+  it('does not clear a reopened draft when an earlier save completes', async () => {
+    let resolveSave!: (reply: { status: number; body: ProblemAttempt }) => void;
+    const pending = new Promise<{ status: number; body: ProblemAttempt }>((resolve) => {
+      resolveSave = resolve;
+    });
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/arena/problems/two-sum': { body: TWO_SUM },
+      'GET /api/arena/problems/other': { body: { ...TWO_SUM, slug: 'other', title: 'Other problem' } },
+      'POST /api/arena/problems/two-sum/attempts': () => pending,
+    });
+    function Navigate() {
+      const navigate = useNavigate();
+      return (
+        <>
+          <button onClick={() => void navigate('/arena/other')}>Other</button>
+          <button onClick={() => void navigate('/arena/two-sum')}>Return</button>
+        </>
+      );
+    }
+    render(
+      <MemoryRouter initialEntries={['/arena/two-sum']}>
+        <Navigate />
+        <App />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    await userEvent.click(screen.getByRole('button', { name: 'Save attempt' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Other' }));
+    await screen.findByRole('heading', { name: 'Other problem' });
+    await userEvent.click(screen.getByRole('button', { name: 'Return' }));
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    await userEvent.clear(editor());
+    await userEvent.type(editor(), 'new work');
+    await act(async () => {
+      resolveSave({ status: 201, body: SAVED });
+      await pending;
+    });
+    expect(editor()).toHaveValue('new work');
+    expect(JSON.parse(localStorage.getItem(draftKey('user-1', 'two-sum'))!)).toMatchObject({ source: 'new work' });
+  });
+
+  it('protects the draft while saving and starts a new attempt only after success', async () => {
+    let resolveSave!: (reply: { status: number; body: ProblemAttempt }) => void;
+    const pending = new Promise<{ status: number; body: ProblemAttempt }>((resolve) => {
+      resolveSave = resolve;
+    });
+    const spy = await openTwoSum(TWO_SUM, { 'POST /api/arena/problems/two-sum/attempts': () => pending });
+    const user = userEvent.setup();
+    await user.clear(editor());
+    await user.type(editor(), 'original code');
+    const note = screen.getByRole('textbox', { name: 'Where did you get stuck?' });
+    await user.type(note, 'original note');
+    await user.click(screen.getByRole('button', { name: 'Save attempt' }));
+    expect(editor()).toHaveAttribute('readonly');
+    expect(note).toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Reset code' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent(/saving/i);
+    await user.click(editor());
+    await user.keyboard('{End}{Tab}{Enter}changed');
+    await user.click(note);
+    await user.keyboard('changed');
+    expect(editor()).toHaveValue('original code');
+    expect(note).toHaveValue('original note');
+    expect(JSON.parse(localStorage.getItem(draftKey('user-1', 'two-sum'))!)).toMatchObject({
+      source: 'original code',
+      stuckNote: 'original note',
+    });
+    expect(callsOf(spy).find((c) => c.path.endsWith('/attempts'))?.body).toMatchObject({ stuckNote: 'original note' });
+    await act(async () => {
+      resolveSave({ status: 201, body: SAVED });
+      await pending;
+    });
+    expect(await screen.findByText(/Attempt saved/)).toBeInTheDocument();
+    expect(editor()).toHaveValue(STARTER);
+    expect(editor()).not.toHaveAttribute('readonly');
+  });
+
+  it.each(['server error', 'network error'])('restores editing and the draft after a %s', async (failure) => {
+    let rejectSave!: (error: Error) => void;
+    let resolveSave!: (reply: { status: number; body: null }) => void;
+    const pending = new Promise<{ status: number; body: null }>((resolve, reject) => {
+      resolveSave = resolve;
+      rejectSave = reject;
+    });
+    await openTwoSum(TWO_SUM, { 'POST /api/arena/problems/two-sum/attempts': () => pending });
+    const user = userEvent.setup();
+    await user.clear(editor());
+    await user.type(editor(), 'my code');
+    const note = screen.getByRole('textbox', { name: 'Where did you get stuck?' });
+    await user.type(note, 'my note');
+    await user.click(screen.getByRole('button', { name: 'Save attempt' }));
+    expect(editor()).toHaveAttribute('readonly');
+    await act(async () => {
+      if (failure === 'network error') rejectSave(new Error('offline'));
+      else resolveSave({ status: 503, body: null });
+      await pending.catch(() => undefined);
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The attempt could not be saved. Try again.');
+    expect(editor()).not.toHaveAttribute('readonly');
+    expect(note).not.toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Save attempt' })).toBeEnabled();
+    await user.type(editor(), '!');
+    await user.type(note, '!');
+    expect(JSON.parse(localStorage.getItem(draftKey('user-1', 'two-sum'))!)).toMatchObject({
+      source: 'my code!',
+      stuckNote: 'my note!',
+    });
+  });
+
   it('records a passed attempt when the last run passed every case', async () => {
     const spy = await openTwoSum(TWO_SUM, {
       'POST /api/arena/problems/two-sum/run': { body: PASSED },
@@ -313,6 +629,26 @@ describe('arena problem', () => {
     });
   });
 
+  it('does not claim the latest run passed or save a pass when a rerun could not execute', async () => {
+    let runs = 0;
+    const spy = await openTwoSum(TWO_SUM, {
+      'POST /api/arena/problems/two-sum/run': () =>
+        ++runs === 1
+          ? { body: PASSED }
+          : { status: 503, body: { error: { code: 'service_unavailable', message: 'Judge unavailable.' } } },
+      'POST /api/arena/problems/two-sum/attempts': { status: 201, body: SAVED },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Run' }));
+    await screen.findByText('Your last run passed every case.');
+    await userEvent.click(screen.getByRole('button', { name: 'Run' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Judge unavailable.');
+    expect(screen.queryByText('Your last run passed every case.')).not.toBeInTheDocument();
+    expect(screen.getByText(/latest run could not be completed/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save attempt' }));
+    await screen.findByText(/Attempt saved/);
+    expect(callsOf(spy).find((c) => c.path.endsWith('/attempts'))?.body).toMatchObject({ outcome: 'failed' });
+  });
+
   it('counts an attempt with no run as failed', async () => {
     await openTwoSum();
     expect(screen.getByText('No run yet: the attempt will count as failed.')).toBeInTheDocument();
@@ -322,17 +658,22 @@ describe('arena problem', () => {
     await openTwoSum(TWO_SUM, { 'POST /api/arena/problems/two-sum/attempts': { status: 201, body: SAVED } });
     await userEvent.clear(editor());
     await userEvent.type(editor(), 'x = 1');
-    expect(JSON.parse(localStorage.getItem(draftKey('two-sum'))!)).toMatchObject({ source: 'x = 1' });
+    expect(JSON.parse(localStorage.getItem(draftKey('user-1', 'two-sum'))!)).toMatchObject({ source: 'x = 1' });
 
     await userEvent.click(screen.getByRole('button', { name: 'Save attempt' }));
     await screen.findByText(/Attempt saved/);
-    expect(localStorage.getItem(draftKey('two-sum'))).toBeNull();
+    await vi.waitFor(() => expect(localStorage.getItem(draftKey('user-1', 'two-sum'))).not.toBeNull());
+    expect(JSON.parse(localStorage.getItem(draftKey('user-1', 'two-sum'))!)).toMatchObject({
+      source: STARTER,
+      elapsedSeconds: 0,
+      stuckNote: '',
+    });
     expect(editor()).toHaveValue(STARTER);
   });
 
   it('opens on the saved code', async () => {
     const draft: Draft = { source: 'x = 2', startedAt: '2026-11-16T10:00:00.000Z', elapsedSeconds: 30 };
-    localStorage.setItem(draftKey('two-sum'), JSON.stringify(draft));
+    localStorage.setItem(draftKey('user-1', 'two-sum'), JSON.stringify(draft));
     await openTwoSum();
     expect(editor()).toHaveValue('x = 2');
     await userEvent.click(screen.getByRole('button', { name: 'Reset code' }));
@@ -341,7 +682,7 @@ describe('arena problem', () => {
 
   it('keeps the start and the time spent across a reload', async () => {
     const draft: Draft = { source: 'x = 2', startedAt: '2026-11-16T10:00:00.000Z', elapsedSeconds: 600 };
-    localStorage.setItem(draftKey('two-sum'), JSON.stringify(draft));
+    localStorage.setItem(draftKey('user-1', 'two-sum'), JSON.stringify(draft));
     const spy = await openTwoSum(TWO_SUM, {
       'POST /api/arena/problems/two-sum/attempts': { status: 201, body: SAVED },
     });
@@ -352,8 +693,272 @@ describe('arena problem', () => {
     expect(body.durationSeconds).toBeGreaterThanOrEqual(600);
   });
 
+  it('restores the timer and selected time box with untouched starter code after reload', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/arena/problems/two-sum': { body: TWO_SUM } });
+    const page = renderAt('/arena/two-sum');
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    await vi.waitFor(() => expect(vi.getTimerCount()).toBeGreaterThan(0));
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Time box' }), '60');
+    act(() => {
+      vi.advanceTimersByTime(12_000);
+    });
+    await vi.waitFor(() =>
+      expect((JSON.parse(localStorage.getItem(draftKey('user-1', 'two-sum'))!) as Draft).elapsedSeconds).toBe(12),
+    );
+    page.unmount();
+    renderAt('/arena/two-sum');
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    expect(editor()).toHaveValue(STARTER);
+    expect(screen.getByTitle('Active time on this practice')).toHaveTextContent('00:12 / 60:00');
+  });
+
+  it('restores unsaved notes after reload, including with starter code', async () => {
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/arena/problems/two-sum': { body: TWO_SUM } });
+    const page = renderAt('/arena/two-sum');
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    await userEvent.type(screen.getByRole('textbox', { name: 'Where did you get stuck?' }), 'Need a hash map');
+    page.unmount();
+    renderAt('/arena/two-sum');
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    expect(screen.getByRole('textbox', { name: 'Where did you get stuck?' })).toHaveValue('Need a hash map');
+  });
+
+  it('isolates a draft from another account and restores it for its owner', async () => {
+    let id = 'user-1';
+    mockApi({
+      'GET /api/me': () => ({ body: { user: { id, name: 'User' } } }),
+      'GET /api/arena/problems/two-sum': { body: TWO_SUM },
+    });
+    const first = renderAt('/arena/two-sum');
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    await userEvent.clear(editor());
+    await userEvent.type(editor(), 'secret code');
+    first.unmount();
+    id = 'user-2';
+    const second = renderAt('/arena/two-sum');
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    expect(editor()).toHaveValue(STARTER);
+    second.unmount();
+    id = 'user-1';
+    renderAt('/arena/two-sum');
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    expect(editor()).toHaveValue('secret code');
+  });
+
+  it('keeps the original start and duration after reopening an untouched practice', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-16T10:00:00.000Z'));
+    const spy = mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/arena/problems/two-sum': { body: TWO_SUM },
+      'POST /api/arena/problems/two-sum/attempts': { status: 201, body: SAVED },
+    });
+    localStorage.setItem(
+      draftKey('user-1', 'two-sum'),
+      JSON.stringify({
+        source: STARTER,
+        startedAt: '2026-11-16T10:00:00.000Z',
+        elapsedSeconds: 600,
+      }),
+    );
+    const page = renderAt('/arena/two-sum');
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    page.unmount();
+    vi.setSystemTime(new Date('2026-11-20T10:00:00.000Z'));
+    renderAt('/arena/two-sum');
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    await screen.findByRole('textbox', { name: 'Your solution (Python)' });
+    await userEvent.click(screen.getByRole('button', { name: 'Save attempt' }));
+    expect(callsOf(spy).find((c) => c.path.endsWith('/attempts'))?.body).toMatchObject({
+      startedAt: '2026-11-16T10:00:00.000Z',
+      durationSeconds: 600,
+    });
+  });
+
+  it('never exposes an unowned legacy draft to the signed-in user', async () => {
+    localStorage.setItem(
+      'devascent:arena:draft:two-sum',
+      JSON.stringify({ source: 'private legacy', startedAt: '2026-11-16T10:00:00.000Z', elapsedSeconds: 30 }),
+    );
+    await openTwoSum();
+    expect(editor()).toHaveValue(STARTER);
+    expect(screen.getByRole('alert')).toHaveTextContent(/legacy draft/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/private.*device/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/confirm.*owner/i);
+    expect(screen.getByRole('alert')).toHaveTextContent(/manually/i);
+    expect(screen.queryByText('private legacy')).not.toBeInTheDocument();
+    expect(localStorage.getItem('devascent:arena:draft:two-sum')).toContain('private legacy');
+    expect(localStorage.getItem(draftKey('user-1', 'two-sum')) ?? '').not.toContain('private legacy');
+  });
+
+  it('detects a draft changed while acquisition was waiting for the lock', async () => {
+    const key = draftKey('user-1', 'two-sum');
+    const original: Draft = { source: 'old', startedAt: '2026-11-16T10:00:00.000Z', elapsedSeconds: 0 };
+    localStorage.setItem(key, JSON.stringify(original));
+    let release!: () => void;
+    const held = navigator.locks.request(key, async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      localStorage.setItem(key, JSON.stringify({ ...original, source: 'new owner work' }));
+    });
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/arena/problems/two-sum': { body: TWO_SUM } });
+    renderAt('/arena/two-sum');
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    expect(screen.queryByRole('textbox', { name: 'Your solution (Python)' })).not.toBeInTheDocument();
+    await act(async () => {
+      release();
+      await held;
+    });
+    expect(await screen.findByRole('textbox', { name: 'Your solution (Python)' })).toHaveValue('new owner work');
+    expect(JSON.parse(localStorage.getItem(key)!) as Draft).toMatchObject({ source: 'new owner work' });
+  });
+
+  it('cancels a queued acquisition on unmount without claiming the draft', async () => {
+    const key = draftKey('user-1', 'two-sum');
+    const original = JSON.stringify({ source: 'protected', startedAt: '2026-11-16T10:00:00.000Z', elapsedSeconds: 0 });
+    localStorage.setItem(key, original);
+    let release!: () => void;
+    const held = navigator.locks.request(
+      key,
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/arena/problems/two-sum': { body: TWO_SUM } });
+    const page = renderAt('/arena/two-sum');
+    await screen.findByRole('heading', { name: 'Two Sum' });
+    page.unmount();
+    await act(async () => {
+      release();
+      await held;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(localStorage.getItem(key)).toBe(original);
+  });
+
+  it('does not post an attempt after leaving while its snapshot lock is pending', async () => {
+    const spy = await openTwoSum(TWO_SUM, {
+      'POST /api/arena/problems/two-sum/attempts': { status: 201, body: SAVED },
+    });
+    let release!: () => void;
+    const held = navigator.locks.request(
+      draftKey('user-1', 'two-sum'),
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save attempt' }));
+    expect(screen.getByText(/Saving attempt/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('link', { name: 'LeetCode Arena' }));
+    await act(async () => {
+      release();
+      await held;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(callsOf(spy).filter((c) => c.path.endsWith('/attempts'))).toHaveLength(0);
+  });
+
+  it('shows a confirmed save in history and blocks retry without Web Locks', async () => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
+    const key = draftKey('user-1', 'two-sum');
+    const original = JSON.stringify({ source: 'protected', startedAt: '2026-11-16T10:00:00.000Z', elapsedSeconds: 0 });
+    localStorage.setItem(key, original);
+    const spy = await openTwoSum(TWO_SUM, {
+      'POST /api/arena/problems/two-sum/attempts': { status: 201, body: SAVED },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Save attempt' }));
+    await within(screen.getByRole('region', { name: 'Your attempts' })).findByText(SAVED.stuckNote);
+    expect(screen.getByRole('button', { name: 'Save attempt' })).toBeDisabled();
+    expect(callsOf(spy).filter((c) => c.path.endsWith('/attempts'))).toHaveLength(1);
+    expect(localStorage.getItem(key)).toBe(original);
+    expect(editor()).toHaveValue('protected');
+    expect(editor()).toHaveAttribute('readonly');
+    expect(screen.getByRole('textbox', { name: 'Where did you get stuck?' })).toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Reset code' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Time box' })).toBeDisabled();
+    expect(screen.getByText(/read.only.*copy.*return/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save attempt' }));
+    expect(callsOf(spy).filter((c) => c.path.endsWith('/attempts'))).toHaveLength(1);
+  });
+
+  it('preserves a newer revision with the same owner when an earlier save completes', async () => {
+    let resolveSave!: (reply: { status: number; body: ProblemAttempt }) => void;
+    const pending = new Promise<{ status: number; body: ProblemAttempt }>((resolve) => {
+      resolveSave = resolve;
+    });
+    await openTwoSum(TWO_SUM, { 'POST /api/arena/problems/two-sum/attempts': () => pending });
+    await userEvent.type(editor(), ' work');
+    await userEvent.click(screen.getByRole('button', { name: 'Save attempt' }));
+    const key = draftKey('user-1', 'two-sum');
+    const snapshot = JSON.parse(localStorage.getItem(key)!) as Draft & { owner: string; rev: string };
+    localStorage.setItem(key, JSON.stringify({ ...snapshot, source: 'newer', rev: crypto.randomUUID() }));
+    await act(async () => {
+      resolveSave({ status: 201, body: SAVED });
+      await pending;
+    });
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ source: 'newer', owner: snapshot.owner });
+    expect(await screen.findByText(/Draft conflict/)).toHaveTextContent(/preserved/i);
+    expect(editor()).toHaveValue(`${STARTER} work`);
+    expect(
+      within(screen.getByRole('region', { name: 'Your attempts' })).getByText(SAVED.stuckNote),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save attempt' })).toBeDisabled();
+    expect(editor()).toHaveAttribute('readonly');
+    expect(screen.getByRole('textbox', { name: 'Where did you get stuck?' })).toHaveAttribute('readonly');
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+    expect(screen.getByText(/read.only.*copy.*return/i)).toBeInTheDocument();
+  });
+
+  it('warns and preserves existing data when Web Locks are unavailable', async () => {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
+    const original = JSON.stringify({ source: 'protected', startedAt: '2026-11-16T10:00:00.000Z', elapsedSeconds: 30 });
+    localStorage.setItem(draftKey('user-1', 'two-sum'), original);
+    await openTwoSum();
+    await userEvent.type(editor(), ' changed');
+    expect(screen.getByRole('alert')).toHaveTextContent(/lock.*unavailable/i);
+    expect(localStorage.getItem(draftKey('user-1', 'two-sum'))).toBe(original);
+  });
+
+  it('preserves drafts when a secure UUID cannot be generated', async () => {
+    const uuid = vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
+      throw new Error('unavailable');
+    });
+    try {
+      const key = draftKey('user-1', 'two-sum');
+      const original = JSON.stringify({
+        source: 'protected',
+        startedAt: '2026-11-16T10:00:00.000Z',
+        elapsedSeconds: 0,
+      });
+      localStorage.setItem(key, original);
+      await openTwoSum();
+      await userEvent.type(editor(), ' changed');
+      expect(await screen.findByText(/Draft lock unavailable/)).toBeInTheDocument();
+      expect(localStorage.getItem(key)).toBe(original);
+    } finally {
+      uuid.mockRestore();
+    }
+  });
+
   it('ignores a saved draft it cannot read', async () => {
-    localStorage.setItem(draftKey('two-sum'), 'not json');
+    localStorage.setItem(draftKey('user-1', 'two-sum'), 'not json');
     await openTwoSum();
     expect(editor()).toHaveValue(STARTER);
   });
