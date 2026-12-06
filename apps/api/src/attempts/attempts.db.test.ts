@@ -78,6 +78,43 @@ describe('attempts in PostgreSQL (CI)', () => {
     ).toEqual([]);
   });
 
+  it('rejects invalid draft text without changing saved data', async () => {
+    const alice = await signIn('1');
+    const row = await store.insert(alice.userId, 'payment-gateway');
+    const graph = {
+      schemaVersion: 1,
+      nodes: [
+        {
+          id: 'a',
+          kind: 'service',
+          label: 'café 😀',
+          position: { x: 0, y: 0 },
+          props: { replicas: 1, notes: 'nota 😀' },
+        },
+      ],
+      edges: [],
+    };
+    const body = { graph, explanation: 'original 😀', elapsedSeconds: 1, rowVersion: 1 };
+    expect((await saveDraft(alice, row.id, body)).status).toBe(200);
+    for (const value of ['x\0y', 'x\ud800y', 'x\udc00y']) {
+      for (const change of [
+        { ...body, rowVersion: 2, explanation: value },
+        {
+          ...body,
+          rowVersion: 2,
+          graph: { ...graph, nodes: [{ ...graph.nodes[0], props: { replicas: 1, notes: value } }] },
+        },
+      ])
+        expect((await saveDraft(alice, row.id, change)).status).toBe(400);
+    }
+    const result = await http(app)
+      .get(`/api/attempts/${row.id}`)
+      .set('Cookie', alice.cookie)
+      .set('x-devascent-user', alice.userId);
+    expect((result.body as Attempt).draft).toEqual({ graph, explanation: body.explanation, elapsedSeconds: 1 });
+    expect((result.body as Attempt).rowVersion).toBe(2);
+  });
+
   it('detects a concurrent save', async () => {
     const user = await app.get(UsersService).upsert({ provider: 'test', providerUserId: '1', displayName: 'Ada' });
     const row = await store.insert(user.id, 'payment-gateway');

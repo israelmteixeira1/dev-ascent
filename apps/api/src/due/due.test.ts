@@ -49,6 +49,16 @@ describe('due API', () => {
   const get = (path: string) => http(app).get(path).set('Cookie', COOKIE).set('x-devascent-user', account.id);
   const summary = async () => (await get(`/api/due?track=${TRACK}`)).body as DueSummary;
 
+  it('does not store the personalized summary or its error responses', async () => {
+    const success = await get(`/api/due?track=${TRACK}`).expect(200);
+    const unauthorized = await http(app).get(`/api/due?track=${TRACK}`).expect(401);
+    const invalid = await get('/api/due').expect(400);
+    const missing = await get('/api/due?track=nope').expect(404);
+    for (const response of [success, unauthorized, invalid, missing]) {
+      expect(response.headers['cache-control']).toBe('private, no-store');
+    }
+  });
+
   it('requires a session', async () => {
     await http(app).get(`/api/due?track=${TRACK}`).expect(401);
   });

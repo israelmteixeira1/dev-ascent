@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isPersistableText } from '../persisted-text';
 import { architectureGraphSchema, GRAPH_LIMITS, type ArchitectureGraph } from '../graph/schema';
 
 /** A week of active time: far above any practice session, and it keeps the number bounded. */
@@ -13,7 +14,7 @@ export type CreateAttemptRequest = z.infer<typeof createAttemptRequestSchema>;
 /** `rowVersion` is the version the draft was loaded or last saved at (optimistic concurrency). */
 export const saveDraftRequestSchema = z.object({
   graph: architectureGraphSchema,
-  explanation: z.string().max(GRAPH_LIMITS.maxExplanationLength),
+  explanation: z.string().max(GRAPH_LIMITS.maxExplanationLength).refine(isPersistableText),
   elapsedSeconds: z.number().int().min(0).max(MAX_ELAPSED_SECONDS),
   rowVersion: z.number().int().min(1),
 });

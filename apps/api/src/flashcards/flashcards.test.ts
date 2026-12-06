@@ -59,6 +59,21 @@ describe('flashcards API', () => {
     now = new Date(START.getTime() + days * DAY_MS);
   };
 
+  it('prevents private notes and progress responses from being cached', async () => {
+    const saved = await send('put', `/api/flashcards/cards/${BEHAVIORAL}/notes`, { notes: 'private draft' });
+    expect(saved.status).toBe(200);
+    expect(saved.headers['cache-control']).toBe('private, no-store');
+    for (const path of [
+      `/api/flashcards/cards/${BEHAVIORAL}`,
+      '/api/flashcards/decks?track=general',
+      '/api/flashcards/due?track=general',
+    ]) {
+      const response = await get(path);
+      expect(response.status).toBe(200);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+    }
+  });
+
   describe('due cards', () => {
     it('starts with every card of the track due and new', async () => {
       const body = await due('track=general&limit=200');

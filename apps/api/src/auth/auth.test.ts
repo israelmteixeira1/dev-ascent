@@ -194,7 +194,7 @@ describe('auth', () => {
   });
 
   it('marks the session cookie Secure in production', async () => {
-    const { app } = await start({ NODE_ENV: 'production' });
+    const { app } = await start({ NODE_ENV: 'production', APP_ORIGIN: 'https://localhost:5173' });
     const { state, cookie } = await beginLogin(app);
     const res = await http(app).get(`/api/auth/github/callback?code=abc&state=${state}`).set('Cookie', cookie);
     expect(cookieNamed(res.headers, 'devascent_session')).toMatch(/Secure/);

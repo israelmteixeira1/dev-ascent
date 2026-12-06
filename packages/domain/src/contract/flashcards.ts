@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isPersistableText } from '../persisted-text';
 import type { Card } from '../content/cards';
 import { slugSchema, type ContentStatus } from '../content/status';
 import { REVIEW_RESULTS, type LeitnerBox, type ReviewResult } from '../srs/leitner';
@@ -15,11 +16,15 @@ export const reviewCardRequestSchema = z.object({ result: z.enum(REVIEW_RESULTS)
 export type ReviewCardRequest = z.infer<typeof reviewCardRequestSchema>;
 
 /** Empty notes clear them. */
-export const saveCardNotesRequestSchema = z.object({ notes: z.string().max(FLASHCARD_LIMITS.maxNotesLength) });
+export const saveCardNotesRequestSchema = z.object({
+  notes: z.string().max(FLASHCARD_LIMITS.maxNotesLength).refine(isPersistableText),
+});
 export type SaveCardNotesRequest = z.infer<typeof saveCardNotesRequestSchema>;
 
 /** An empty note withdraws the report. */
-export const reportCardIssueRequestSchema = z.object({ note: z.string().max(FLASHCARD_LIMITS.maxIssueNoteLength) });
+export const reportCardIssueRequestSchema = z.object({
+  note: z.string().max(FLASHCARD_LIMITS.maxIssueNoteLength).refine(isPersistableText),
+});
 export type ReportCardIssueRequest = z.infer<typeof reportCardIssueRequestSchema>;
 
 export const dueCardsQuerySchema = z.object({

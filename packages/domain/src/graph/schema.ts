@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isPersistableText } from '../persisted-text';
 
 export const GRAPH_SCHEMA_VERSION = 1;
 
@@ -44,8 +45,8 @@ export type EdgeIntent = (typeof EDGE_INTENTS)[number];
 /** Notes and zones are annotations: they never take part in connections or in the simulation. */
 const UNCONNECTABLE_KINDS: ReadonlySet<NodeKind> = new Set<NodeKind>(['note', 'zone']);
 
-const idSchema = z.string().min(1).max(64);
-const labelSchema = z.string().max(GRAPH_LIMITS.maxLabelLength);
+const idSchema = z.string().min(1).max(64).refine(isPersistableText);
+const labelSchema = z.string().max(GRAPH_LIMITS.maxLabelLength).refine(isPersistableText);
 
 export const graphNodeSchema = z.object({
   id: idSchema,
@@ -59,7 +60,7 @@ export const graphNodeSchema = z.object({
     replicas: z.number().int().min(1).max(GRAPH_LIMITS.maxReplicas),
     shards: z.number().int().min(1).max(GRAPH_LIMITS.maxShards).optional(),
     cacheHitRatio: z.number().min(0).max(0.99).optional(),
-    notes: z.string().max(GRAPH_LIMITS.maxNotesLength).optional(),
+    notes: z.string().max(GRAPH_LIMITS.maxNotesLength).refine(isPersistableText).optional(),
   }),
 });
 

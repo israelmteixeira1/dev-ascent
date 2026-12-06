@@ -73,6 +73,24 @@ describe('card reviews in PostgreSQL (CI)', () => {
     expect(bobDue.cards.map((c) => c.id)).toContain(CONCEPT);
   });
 
+  it('rejects invalid notes without changing saved text', async () => {
+    const alice = await signIn('1');
+    const put = (path: string, body: object) =>
+      http(app)
+        .put(path)
+        .set(CSRF_HEADER, '1')
+        .set('Cookie', alice.cookie)
+        .set('x-devascent-user', alice.userId)
+        .send(body);
+    expect((await put(`/api/flashcards/cards/${BEHAVIORAL}/notes`, { notes: 'café 😀' })).status).toBe(200);
+    expect((await put(`/api/flashcards/cards/${BEHAVIORAL}/issue`, { note: 'questão 😀' })).status).toBe(200);
+    for (const value of ['x\0y', 'x\ud800y', 'x\udc00y']) {
+      expect((await put(`/api/flashcards/cards/${BEHAVIORAL}/notes`, { notes: value })).status).toBe(400);
+      expect((await put(`/api/flashcards/cards/${BEHAVIORAL}/issue`, { note: value })).status).toBe(400);
+    }
+    expect(await store.find(alice.userId, BEHAVIORAL)).toMatchObject({ notes: 'café 😀', issueNote: 'questão 😀' });
+  });
+
   it('applies concurrent reviews one after the other', async () => {
     const user = await newUser('1');
     await Promise.all([store.review(user.id, CONCEPT, 'got-it', AT), store.review(user.id, CONCEPT, 'got-it', AT)]);

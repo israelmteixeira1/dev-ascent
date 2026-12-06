@@ -38,7 +38,8 @@ export class AppConfig {
 
 const isOrigin = (value: string) => {
   try {
-    return new URL(value).origin === value;
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === value;
   } catch {
     return false;
   }
@@ -85,6 +86,7 @@ export function parseEnv(raw: Record<string, string | undefined>): Env {
     invalid.add('GITHUB_CLIENT_SECRET');
   }
   if (values.NODE_ENV === 'production') {
+    if (!values.APP_ORIGIN.startsWith('https://')) invalid.add('APP_ORIGIN');
     if (!hasId) invalid.add('GITHUB_CLIENT_ID');
     if (!hasSecret) invalid.add('GITHUB_CLIENT_SECRET');
     if (values.AUTH_TEST_LOGIN === 'true') invalid.add('AUTH_TEST_LOGIN');
@@ -110,7 +112,7 @@ export function parseEnv(raw: Record<string, string | undefined>): Env {
     testLogin: values.AUTH_TEST_LOGIN === 'true',
     sessionTtlDays: values.SESSION_TTL_DAYS,
     judge: {
-      mode: values.JUDGE_MODE ?? (values.NODE_ENV === 'production' ? 'disabled' : 'local'),
+      mode: values.JUDGE_MODE ?? 'disabled',
       pythonBin: values.PYTHON_BIN ?? null,
       dockerImage: values.JUDGE_DOCKER_IMAGE,
     },
