@@ -14,5 +14,20 @@
   "starterCode": "def find_kth_largest(nums: list[int], k: int) -> int:\n    pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Return the value at position k in descending order of nums, counting repeated values as separate positions.",
+  "constraints": ["nums is nonempty and 1 <= k <= len(nums).", "Repeated values occupy multiple ranks."],
+  "examples": [
+    {
+      "input": "nums = [9, 4, 9, 2], k = 2",
+      "output": "9",
+      "explanation": "The descending sequence is [9, 9, 4, 2]."
+    }
+  ],
+  "hints": [
+    "You only need to retain the k largest values seen so far.",
+    "A min-heap exposes the smallest retained value."
+  ],
+  "approach": "Maintain a min-heap of at most k elements. Add each value and remove the smallest whenever the heap exceeds k; its root is the answer.",
+  "complexity": "For n values: O(n log(k + 1)) time and O(k) auxiliary space."
 }

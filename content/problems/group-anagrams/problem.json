@@ -15,5 +15,24 @@
   "comparator": "unordered-deep",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Partition the input words into groups whose members contain exactly the same characters with the same multiplicities.",
+  "constraints": [
+    "The input list and individual strings may be empty.",
+    "Preserve every occurrence, including duplicate words.",
+    "Group order and word order inside each group do not matter."
+  ],
+  "examples": [
+    {
+      "input": "strs = [\"arc\", \"car\", \"rat\", \"tar\", \"arc\"]",
+      "output": "[[\"arc\", \"car\", \"arc\"], [\"rat\", \"tar\"]]",
+      "explanation": "The repeated word remains a separate occurrence in its group."
+    }
+  ],
+  "hints": [
+    "Anagrams share a canonical representation.",
+    "Sorting the characters gives equal keys precisely when their counts match."
+  ],
+  "approach": "Sort each word’s characters to form a key and append the original word to the corresponding map entry. Return all groups.",
+  "complexity": "For n words of maximum length L: expected O(n + n L log(L + 1)) time with hashing and O(n + n L) space including keys and output references (without copying the input words)."
 }

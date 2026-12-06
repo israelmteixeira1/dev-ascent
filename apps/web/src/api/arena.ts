@@ -1,4 +1,11 @@
-import type { ArenaProblem, ProblemAttempt, ProblemSummary, RecordAttemptRequest, RunReport } from '@devascent/domain';
+import type {
+  ArenaProblem,
+  ProblemAttempt,
+  ProblemAttemptsPage,
+  ProblemSummary,
+  RecordAttemptRequest,
+  RunReport,
+} from '@devascent/domain';
 import { api } from './client';
 
 const problemPath = (slug: string) => `/api/arena/problems/${encodeURIComponent(slug)}`;
@@ -9,6 +16,10 @@ export function listProblems(track: string, signal?: AbortSignal): Promise<Probl
 
 export function getProblem(slug: string, signal?: AbortSignal): Promise<ArenaProblem> {
   return api<ArenaProblem>(problemPath(slug), { signal });
+}
+
+export function listAttempts(slug: string, cursor: string): Promise<ProblemAttemptsPage> {
+  return api<ProblemAttemptsPage>(`${problemPath(slug)}/attempts?${new URLSearchParams({ cursor })}`);
 }
 
 export function runSolution(slug: string, source: string): Promise<RunReport> {

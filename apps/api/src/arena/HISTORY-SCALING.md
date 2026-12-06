@@ -1,0 +1,9 @@
+# Arena history scaling
+
+`GET /api/arena/problems/:slug` preserves the existing `attempts` array, newest first, bounded to 50. It also supplies `attemptsLimit` and `attemptsTruncated`. Progress is computed independently from the complete lightweight history. Both catalog and detail responses are private and non-cacheable.
+
+`GET /api/arena/problems/:slug/attempts` returns `{ attempts, nextCursor }`; `limit` is an integer from 1 through 50, default 50. The optional `cursor` is the UUID of an attempt already returned for the same account and problem. Unknown or foreign cursors are rejected. Use the last ID of the detail array as the first cursor when `attemptsTruncated` is true; subsequent pages use `nextCursor` until null. Queries order by start time, creation time, and ID descending, comparing the original database tuple rather than serialized JavaScript dates, preserving sub-millisecond precision. Attempts are append-only; deleting the anchor makes the cursor invalid. Concurrent inserts before the cursor are not included in subsequent pages; reload to see them. Inserts after the cursor can appear in subsequent pages, so this is not a snapshot.
+
+The web client loads older pages on demand and can restore saved source. After a successful save it fetches official progress and shows a retry if that fetch fails; it never calculates progress from the truncated list. Failed refreshes do not retry the save or discard the saved attempt. All history responses use `private, no-store`.
+
+Catalog and detail progress calculation still reads all attempts' slug, start time and outcome (without source or notes), so its work remains unbounded as history grows. A scalable aggregate or incremental projection is a separate change. Concurrent inserts between the progress and history queries can temporarily produce a mixed snapshot.

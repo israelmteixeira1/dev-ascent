@@ -11,6 +11,18 @@ const attempt = {
 };
 
 describe('recordAttemptRequestSchema', () => {
+  it('accepts null, omitted, empty, and maximum-size source', () => {
+    for (const source of [undefined, null, '', 'a'.repeat(JUDGE_LIMITS.maxSourceChars)]) {
+      expect(recordAttemptRequestSchema.safeParse({ ...attempt, source }).success).toBe(true);
+    }
+  });
+
+  it('rejects source that cannot be stored losslessly in PostgreSQL', () => {
+    for (const source of ['hello\0world', '\ud800']) {
+      expect(recordAttemptRequestSchema.safeParse({ ...attempt, source }).success).toBe(false);
+    }
+  });
+
   it('accepts a failed attempt with the case that failed', () => {
     expect(recordAttemptRequestSchema.safeParse(attempt).success).toBe(true);
   });

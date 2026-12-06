@@ -15,5 +15,20 @@
   "comparator": "unordered",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Find two different positions in nums whose values sum to target. Return their zero-based indices.",
+  "constraints": [
+    "Exactly one pair of positions is assumed to satisfy the target.",
+    "The indices may be returned in either order; the same position cannot be used twice."
+  ],
+  "examples": [
+    {
+      "input": "nums = [8, -1, 4, 2], target = 3",
+      "output": "[1, 2]",
+      "explanation": "The values at indices 1 and 2 sum to 3."
+    }
+  ],
+  "hints": ["For each value, ask what complement is needed.", "Store earlier values and their indices in a map."],
+  "approach": "Scan left to right, looking up target minus the current value among previously seen values. If found, return its index and the current index; otherwise record the current value.",
+  "complexity": "For n values: expected O(n) time and O(n) auxiliary space with hashing."
 }

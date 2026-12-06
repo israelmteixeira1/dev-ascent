@@ -97,15 +97,6 @@ export class JudgeService {
   }
 }
 
-/**
- * In a design problem, an expected null marks a method that returns nothing (`pop`, `put`): what
- * the code returns there is ignored, as LeetCode does.
- */
-function ignoringVoidResults(problem: JudgedProblem, testCase: ProblemCase, actual: unknown): unknown {
-  if (problem.kind !== 'operations' || !('ops' in testCase) || !Array.isArray(actual)) return actual;
-  return actual.map((value: unknown, i) => (testCase.expected[i] === null ? null : value));
-}
-
 function judgeCase(problem: JudgedProblem, testCase: ProblemCase, outcome: CaseOutcome): CaseResult {
   const name = testCase.name;
   switch (outcome.outcome) {
@@ -113,7 +104,7 @@ function judgeCase(problem: JudgedProblem, testCase: ProblemCase, outcome: CaseO
       const base = { name, durationMs: outcome.ms, stdout: outcome.stdout };
       // A value JSON cannot hold is shown as its repr and never matches.
       if (outcome.repr !== null) return { ...base, status: 'failed', actual: outcome.repr };
-      const actual = ignoringVoidResults(problem, testCase, outcome.actual);
+      const actual = outcome.actual;
       if (outcome.ms > problem.timeLimitS * 1000) return { ...base, status: 'timeout', actual };
       const passed = answerMatches(problem.comparator, testCase.expected, actual, problem.floatTolerance);
       return { ...base, status: passed ? 'passed' : 'failed', actual };

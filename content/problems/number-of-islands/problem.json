@@ -14,5 +14,20 @@
   "starterCode": "def num_islands(grid: list[list[str]]) -> int:\n    pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Count connected regions of land in a rectangular grid. A land cell connects to its horizontal and vertical land neighbors, not diagonally.",
+  "constraints": ["Cells are strings \"1\" (land) or \"0\" (water).", "Connectivity never wraps across an edge."],
+  "examples": [
+    {
+      "input": "grid = [[\"1\", \"0\", \"1\"], [\"1\", \"0\", \"1\"]]",
+      "output": "2",
+      "explanation": "The two vertical strips are separated by water."
+    }
+  ],
+  "hints": [
+    "Start a traversal when you encounter land not seen before.",
+    "Mark the whole connected region so it is counted once."
+  ],
+  "approach": "Scan all cells. Each time unvisited land is found, increment the count and use an explicit stack or queue to mark all land reachable through four-directional moves.",
+  "complexity": "For r rows and c columns: O(r c) time and O(r c) auxiliary space for visited cells and the traversal."
 }

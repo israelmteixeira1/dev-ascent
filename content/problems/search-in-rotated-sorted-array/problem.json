@@ -14,5 +14,24 @@
   "starterCode": "def search(nums: list[int], target: int) -> int:\n    pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Find the zero-based index of target in nums, or return -1 if absent. nums is formed by rotating a strictly increasing array at some position.",
+  "constraints": [
+    "All values are distinct integers.",
+    "The array may also be unrotated.",
+    "Aim for O(log n) search time."
+  ],
+  "examples": [
+    {
+      "input": "nums = [11, 14, 2, 5, 8], target = 5",
+      "output": "3",
+      "explanation": "The target is at index 3 in the rotated array."
+    }
+  ],
+  "hints": [
+    "At least one half around the midpoint remains sorted.",
+    "Use its endpoint values to decide which half can contain the target."
+  ],
+  "approach": "Use binary search. At each step identify the sorted half, check whether target falls within its bounds, and discard the half that cannot contain it.",
+  "complexity": "For n values: O(log n) time and O(1) auxiliary space."
 }

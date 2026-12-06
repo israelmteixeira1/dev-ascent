@@ -14,5 +14,24 @@
   "starterCode": "def is_palindrome(s: str) -> bool:\n    pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Ignore non-alphanumeric characters and letter case, then determine whether the remaining characters read identically from left to right and right to left.",
+  "constraints": [
+    "An empty string or a string with no letters or digits is a palindrome.",
+    "Digits participate in the comparison; punctuation and underscores do not.",
+    "Inputs are ASCII text."
+  ],
+  "examples": [
+    {
+      "input": "s = \"Step on no pets!\"",
+      "output": "true",
+      "explanation": "After filtering and ignoring case the sequence is \"steponnopets\"."
+    }
+  ],
+  "hints": [
+    "Compare from both ends rather than building every reversed prefix.",
+    "Skip non-alphanumeric characters before comparing the two current characters."
+  ],
+  "approach": "Move two pointers inward, skipping non-alphanumeric characters. Compare the remaining characters without case; a mismatch fails, and crossing pointers means the string is a palindrome.",
+  "complexity": "For n characters: O(n) time and O(1) auxiliary space with two pointers."
 }

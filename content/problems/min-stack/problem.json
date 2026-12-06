@@ -7,12 +7,30 @@
   "difficulty": "medium",
   "priority": 2,
   "order": 5,
-  "summary": "Build a stack that also returns its minimum in O(1).",
+  "summary": "Build a stack that also returns its minimum in O(1) amortized time.",
   "kind": "operations",
   "entrypoint": "MinStack",
   "functionSignature": "class MinStack:\n    def __init__(self): ...\n    def push(self, val: int) -> None: ...\n    def pop(self) -> None: ...\n    def top(self) -> int: ...\n    def getMin(self) -> int: ...",
   "starterCode": "class MinStack:\n    def __init__(self):\n        pass\n\n    def push(self, val: int) -> None:\n        pass\n\n    def pop(self) -> None:\n        pass\n\n    def top(self) -> int:\n        pass\n\n    def getMin(self) -> int:\n        pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Implement MinStack with push, pop, top and getMin. The minimum must reflect the elements currently in the stack.",
+  "constraints": [
+    "push, pop, top and getMin should each run in O(1) time (amortized for a resizable-array implementation).",
+    "push and pop return None; pop removes the top, and top returns the top value without removing it.",
+    "getMin returns the minimum without removing it.",
+    "pop, top and getMin are called only on a nonempty stack.",
+    "The constructor, push and pop produce null in the operation-result display."
+  ],
+  "examples": [
+    {
+      "input": "MinStack(); push(5); push(2); push(2); pop(); getMin(); top()",
+      "output": "[null, null, null, null, null, 2, 2]",
+      "explanation": "One copy of the minimum remains after popping the other."
+    }
+  ],
+  "hints": ["A removed minimum should reveal the previous minimum.", "Track a minimum alongside each pushed value."],
+  "approach": "Store each value together with the minimum at the time it was pushed. Popping removes both; the current top record supplies both top and minimum.",
+  "complexity": "For n elements stored: O(1) amortized time per operation with a resizable-array implementation and O(n) auxiliary space."
 }

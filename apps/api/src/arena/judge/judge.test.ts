@@ -8,7 +8,8 @@ import { minimalEnv, pythonCommand } from './python';
 
 // These tests run Python for real, as the judge does: `py -3` on Windows, `python3` elsewhere.
 const BASE = { DATABASE_URL: 'postgres://localhost/devascent', APP_ORIGIN: 'http://localhost:5173' };
-const judge = (env: Record<string, string> = {}) => new JudgeService(new AppConfig(parseEnv({ ...BASE, ...env })));
+const judge = (env: Record<string, string> = {}) =>
+  new JudgeService(new AppConfig(parseEnv({ ...BASE, JUDGE_MODE: 'local', ...env })));
 
 const TWO_SUM = {
   kind: 'function',
@@ -201,7 +202,7 @@ class Counter:
     expect(await judge().run(problem, cases, source)).toMatchObject({ status: 'passed' });
   });
 
-  it('ignores what a void method returns in a design problem', async () => {
+  it('rejects non-None results for operations expected to return None', async () => {
     const problem = { kind: 'operations', entrypoint: 'Stack', comparator: 'equals', timeLimitS: 1 } as const;
     const cases: OperationsCase[] = [
       {
@@ -229,8 +230,12 @@ class Stack:
         return self.items[-1]
 `;
     const result = await judge().run(problem, cases, source);
-    expect(result.cases[0]).toMatchObject({ status: 'passed', actual: [null, null, null, null, 1] });
-    const wrongTop = source.replace('return self.items[-1]', 'return None');
+    expect(result.cases[0]).toMatchObject({ status: 'failed', actual: [null, 1, 2, 2, 1] });
+    const correct = source
+      .replace('return len(self.items)', 'return None')
+      .replace('return self.items.pop()', 'self.items.pop()');
+    expect((await judge().run(problem, cases, correct)).status).toBe('passed');
+    const wrongTop = correct.replace('return self.items[-1]', 'return None');
     expect((await judge().run(problem, cases, wrongTop)).status).toBe('failed');
   });
 
@@ -343,6 +348,11 @@ def mirror(root):
     await expect(service.run(TWO_SUM, CASES, CORRECT)).rejects.toBeInstanceOf(JudgeBusyError);
     expect((await first).status).toBe('passed');
     expect((await service.run(TWO_SUM, CASES, CORRECT)).status).toBe('passed');
+  });
+
+  it('refuses to run by default', async () => {
+    const service = new JudgeService(new AppConfig(parseEnv(BASE)));
+    await expect(service.run(TWO_SUM, CASES, CORRECT)).rejects.toBeInstanceOf(JudgeUnavailableError);
   });
 
   it('refuses to run when turned off', async () => {

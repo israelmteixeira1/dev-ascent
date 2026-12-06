@@ -16,5 +16,21 @@
   "returnType": "linked-list",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Return a singly linked list containing the input values in reverse order.",
+  "constraints": [
+    "The judge supplies ListNode with val and next.",
+    "Examples display linked lists as arrays; [] represents an empty list.",
+    "The judge compares returned values and does not check node identity or prove asymptotic complexity."
+  ],
+  "examples": [
+    {
+      "input": "head = [6, 1, 9]",
+      "output": "[9, 1, 6]",
+      "explanation": "The values appear in reverse order."
+    }
+  ],
+  "hints": ["Keep track of the previous and current nodes.", "Save the next node before redirecting the current link."],
+  "approach": "Walk through the nodes, saving each successor before pointing the current node back to the previous node. Advance both pointers and return the final previous node.",
+  "complexity": "For n nodes: O(n) time and O(1) auxiliary space with iterative link reversal."
 }

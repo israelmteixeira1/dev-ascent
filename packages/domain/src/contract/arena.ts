@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isPersistableText } from '../persisted-text';
 import type { Problem, ProblemCase } from '../content/problems';
 import { slugSchema } from '../content/status';
 import { JUDGE_LIMITS, type CaseStatus, type RunStatus } from '../judge/judge';
@@ -23,9 +24,11 @@ export const recordAttemptRequestSchema = z
     durationSeconds: z.int().min(0).max(ARENA_LIMITS.maxDurationSeconds),
     outcome: z.enum(ATTEMPT_OUTCOMES),
     /** The first case that did not pass. Null when every case passed or the code never ran. */
-    failedTest: z.string().min(1).max(ARENA_LIMITS.maxCaseNameLength).nullable(),
+    failedTest: z.string().min(1).max(ARENA_LIMITS.maxCaseNameLength).refine(isPersistableText).nullable(),
     /** "Where I got stuck". Empty when there is nothing to say. */
-    stuckNote: z.string().max(ARENA_LIMITS.maxStuckNoteLength),
+    stuckNote: z.string().max(ARENA_LIMITS.maxStuckNoteLength).refine(isPersistableText),
+    /** Optional for older clients; null means no saved solution. */
+    source: z.string().max(JUDGE_LIMITS.maxSourceChars).refine(isPersistableText).nullable().optional(),
   })
   .refine((attempt) => attempt.outcome === 'failed' || attempt.failedTest === null, {
     path: ['failedTest'],
@@ -40,6 +43,8 @@ export type ProblemAttempt = {
   outcome: AttemptOutcome;
   failedTest: string | null;
   stuckNote: string;
+  /** Null for legacy attempts or when no solution was supplied. */
+  source: string | null;
 };
 
 /** The author's history on one problem. `due` is true for a problem never attempted. */
@@ -67,12 +72,29 @@ export type ProblemSummary = Pick<
 
 /** What the arena needs to open a problem. Hidden cases are only counted. */
 export type ArenaProblem = ProblemSummary &
-  Pick<Problem, 'kind' | 'functionSignature' | 'starterCode' | 'timeLimitS'> & {
+  Pick<
+    Problem,
+    | 'kind'
+    | 'functionSignature'
+    | 'starterCode'
+    | 'timeLimitS'
+    | 'statement'
+    | 'constraints'
+    | 'examples'
+    | 'hints'
+    | 'approach'
+    | 'complexity'
+  > & {
     visibleCases: ProblemCase[];
     hiddenCaseCount: number;
     /** Newest first. */
     attempts: ProblemAttempt[];
+    /** Optional for compatibility with older servers. */
+    attemptsLimit?: number;
+    attemptsTruncated?: boolean;
   };
+
+export type ProblemAttemptsPage = { attempts: ProblemAttempt[]; nextCursor: string | null };
 
 /** A visible case shows its input, the expected answer and what the code did. */
 export type VisibleCaseReport = {

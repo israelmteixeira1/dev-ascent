@@ -14,5 +14,20 @@
   "starterCode": "def daily_temperatures(temperatures: list[int]) -> list[int]:\n    pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "For each day, return how many days pass before a strictly warmer temperature. If no later day is warmer, return zero for that day.",
+  "constraints": ["The result has the same length and order as temperatures.", "An equal temperature is not warmer."],
+  "examples": [
+    {
+      "input": "temperatures = [65, 64, 64, 70]",
+      "output": "[3, 2, 1, 0]",
+      "explanation": "Day 3 is the first warmer day for each earlier day."
+    }
+  ],
+  "hints": [
+    "Keep track of days whose answer is still unknown.",
+    "Which unresolved days can the current temperature settle?"
+  ],
+  "approach": "Scan from left to right with a stack of unresolved day indices. When the current temperature exceeds the temperature at the top, resolve that day and continue; leave unresolved days at zero.",
+  "complexity": "For n days: O(n) time and O(n) auxiliary space including the stack, excluding the output."
 }

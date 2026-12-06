@@ -14,5 +14,24 @@
   "starterCode": "def longest_consecutive(nums: list[int]) -> int:\n    pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Find the number of integers in the longest consecutive run represented in nums. The positions of those integers need not be adjacent.",
+  "constraints": [
+    "nums may be empty, in which case return 0.",
+    "Duplicate values do not extend a run.",
+    "Aim for expected O(n) time."
+  ],
+  "examples": [
+    {
+      "input": "nums = [12, 10, 11, 11, 7]",
+      "output": "3",
+      "explanation": "The consecutive values 10, 11, 12 form the longest run."
+    }
+  ],
+  "hints": [
+    "Use a set to test whether a neighboring value exists.",
+    "Only begin counting at a value whose predecessor is absent."
+  ],
+  "approach": "Place values in a set and iterate over the distinct values in that set. For each value without a predecessor in the set, advance through its consecutive successors and keep the largest run length. Iterating over the set avoids recounting a run for duplicate starting values.",
+  "complexity": "For n values: expected O(n) time and O(n) auxiliary space with hash-set operations."
 }

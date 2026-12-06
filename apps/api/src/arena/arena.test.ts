@@ -2,8 +2,10 @@ import type { INestApplication } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CSRF_HEADER,
+  JUDGE_LIMITS,
   type ArenaProblem,
   type ProblemAttempt,
+  type ProblemAttemptsPage,
   type ProblemSummary,
   type RunReport,
   type RunResult,
@@ -62,7 +64,7 @@ describe('arena API', () => {
 
   async function start(options: { realJudge?: boolean } = {}) {
     app = await createTestApp({
-      env: { ALLOWED_GITHUB_IDS: '123' },
+      env: { ALLOWED_GITHUB_IDS: '123', ...(options.realJudge ? { JUDGE_MODE: 'local' } : {}) },
       overrides: [
         { provide: PROBLEM_ATTEMPTS_STORE, useValue: store },
         { provide: CLOCK, useValue: () => now },
@@ -93,6 +95,14 @@ describe('arena API', () => {
   describe('problems', () => {
     beforeEach(() => start());
 
+    it('does not cache the list containing private progress', async () => {
+      await record(attempt());
+      const response = await get(`/api/arena/problems?track=${TRACK}`);
+      expect(response.status).toBe(200);
+      expect((response.body as ProblemSummary[])[0]!.progress.attemptCount).toBe(1);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+    });
+
     it('lists the track by priority and order, every problem new and due', async () => {
       const problems = await list();
       expect(problems.slice(0, 3).map((p) => p.slug)).toEqual(['two-sum', 'contains-duplicate', 'group-anagrams']);
@@ -120,6 +130,8 @@ describe('arena API', () => {
       expect(problem).toMatchObject({ kind: 'function', timeLimitS: 2, hiddenCaseCount: HIDDEN.length, attempts: [] });
       expect(problem.starterCode).toContain('def two_sum');
       expect(problem.visibleCases.map((c) => c.name)).toEqual(VISIBLE);
+      expect(problem.attemptsLimit).toBe(50);
+      expect(problem.attemptsTruncated).toBe(false);
       for (const name of HIDDEN) expect(response.text).not.toContain(name);
       expect(response.text).not.toContain('1000000000');
     });
@@ -135,6 +147,156 @@ describe('arena API', () => {
 
   describe('attempts', () => {
     beforeEach(() => start());
+
+    it('validates page boundaries and requires the session identity', async () => {
+      const path = '/api/arena/problems/two-sum/attempts';
+      expect((await http(app).get(path)).status).toBe(401);
+      expect((await http(app).get(path).set('Cookie', COOKIE).set('x-devascent-user', 'other')).status).toBe(401);
+      expect((await get(`${path}?limit=0`)).status).toBe(400);
+      expect((await get(`${path}?limit=-1`)).status).toBe(400);
+      expect((await get(`${path}?limit=1.5`)).status).toBe(400);
+      expect((await get(`${path}?limit=1&limit=2`)).status).toBe(400);
+      const empty = await get(`${path}?limit=50`);
+      expect(empty.status).toBe(200);
+      expect(empty.body as ProblemAttemptsPage).toEqual({ attempts: [], nextCursor: null });
+      for (let i = 0; i < 2; i++)
+        await store.insert(account.id, 'two-sum', {
+          startedAt: NOW,
+          durationSeconds: 1,
+          outcome: 'failed',
+          failedTest: null,
+          stuckNote: '',
+          source: null,
+        });
+      const first = (await get(`${path}?limit=1`)).body as ProblemAttemptsPage;
+      expect(first.attempts).toHaveLength(1);
+      expect(first.nextCursor).toBe(first.attempts[0]!.id);
+      const last = (await get(`${path}?limit=1&cursor=${first.nextCursor}`)).body as ProblemAttemptsPage;
+      expect(last.attempts).toHaveLength(1);
+      expect(last.nextCursor).toBeNull();
+      expect(last.attempts[0]!.id).not.toBe(first.attempts[0]!.id);
+    });
+
+    it('pages a private history across identical timestamps without duplicates', async () => {
+      for (let i = 0; i < 53; i++) {
+        await store.insert(account.id, 'two-sum', {
+          startedAt: NOW,
+          durationSeconds: 1,
+          outcome: 'failed',
+          failedTest: null,
+          stuckNote: '',
+          source: `code ${i}`,
+        });
+      }
+      const foreign = await store.insert('other-user', 'two-sum', {
+        startedAt: NOW,
+        durationSeconds: 1,
+        outcome: 'failed',
+        failedTest: null,
+        stuckNote: '',
+        source: 'secret',
+      });
+      const detailResponse = await get('/api/arena/problems/two-sum');
+      const first = (detailResponse.body as ArenaProblem).attempts;
+      const response = await get(`/api/arena/problems/two-sum/attempts?cursor=${first[49]!.id}&limit=3`);
+      expect(response.status).toBe(200);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+      const page = response.body as ProblemAttemptsPage;
+      expect(page.attempts).toHaveLength(3);
+      expect(page.nextCursor).toBeNull();
+      expect(new Set([...first, ...page.attempts].map((a: ProblemAttempt) => a.id)).size).toBe(53);
+      expect(response.text).not.toContain('secret');
+      expect((await get(`/api/arena/problems/two-sum/attempts?cursor=${foreign.id}`)).status).toBe(400);
+      expect((await get('/api/arena/problems/two-sum/attempts?limit=51')).status).toBe(400);
+      expect((await get('/api/arena/problems/two-sum/attempts?cursor=invalid')).status).toBe(400);
+    });
+
+    it('caps source history while retaining full progress and reporting truncation', async () => {
+      for (let i = 0; i < 51; i++) {
+        await store.insert(account.id, 'two-sum', {
+          startedAt: new Date(NOW.getTime() - (51 - i) * 1000),
+          durationSeconds: 1,
+          outcome: 'passed',
+          failedTest: null,
+          stuckNote: '',
+          source: `source ${i}`,
+        });
+      }
+      const response = await get('/api/arena/problems/two-sum');
+      expect(response.status).toBe(200);
+      const body = response.body as ArenaProblem;
+      expect(body.attempts).toHaveLength(50);
+      expect(body.attempts[0]?.source).toBe('source 50');
+      expect(body.attempts[49]?.source).toBe('source 1');
+      expect(body.progress.attemptCount).toBe(51);
+      expect(body.attemptsLimit).toBe(50);
+      expect(body.attemptsTruncated).toBe(true);
+    });
+
+    it('reports truncation when an attempt arrives between progress and history reads', async () => {
+      for (let i = 0; i < 50; i++) {
+        await store.insert(account.id, 'two-sum', {
+          startedAt: new Date(NOW.getTime() - (50 - i) * 1000),
+          durationSeconds: 1,
+          outcome: 'passed',
+          failedTest: null,
+          stuckNote: '',
+          source: `source ${i}`,
+        });
+      }
+      const listByUser = store.listByUser.bind(store);
+      vi.spyOn(store, 'listByUser').mockImplementationOnce(async (userId) => {
+        const progress = await listByUser(userId);
+        await store.insert(account.id, 'two-sum', {
+          startedAt: NOW,
+          durationSeconds: 1,
+          outcome: 'passed',
+          failedTest: null,
+          stuckNote: '',
+          source: 'concurrent',
+        });
+        return progress;
+      });
+
+      const response = await get('/api/arena/problems/two-sum');
+      expect(response.status).toBe(200);
+      const body = response.body as ArenaProblem;
+      expect(body.progress.attemptCount).toBe(50);
+      expect(body.attempts).toHaveLength(50);
+      expect(body.attempts[0]?.source).toBe('concurrent');
+      expect(body.attemptsTruncated).toBe(true);
+      const page = await get(`/api/arena/problems/two-sum/attempts?cursor=${body.attempts[49]!.id}`);
+      expect(page.status).toBe(200);
+      expect((page.body as ProblemAttemptsPage).attempts.map((row) => row.source)).toEqual(['source 0']);
+    });
+
+    it('rejects source above the judge limit without recording an attempt', async () => {
+      const response = await record({ ...attempt(), source: 'a'.repeat(JUDGE_LIMITS.maxSourceChars + 1) });
+      expect(response.status).toBe(400);
+      expect(store.rows).toEqual([]);
+    });
+
+    it('prevents caching judge output that can echo submitted code', async () => {
+      const response = await run('print("my private code")');
+      expect(response.status).toBe(200);
+      expect(response.headers['cache-control']).toBe('private, no-store');
+    });
+
+    it('prevents caching responses containing submitted code', async () => {
+      const saved = await record(attempt({ source: 'my private code' }));
+      expect(saved.headers['cache-control']).toBe('private, no-store');
+      const history = await get('/api/arena/problems/two-sum');
+      expect((history.body as ArenaProblem).attempts[0]?.source).toBe('my private code');
+      expect(history.headers['cache-control']).toBe('private, no-store');
+    });
+
+    it('returns saved source in the attempt and its history', async () => {
+      const source = 'def two_sum(nums, target):\n    return [0, 1]';
+      const response = await record({ ...attempt(), source });
+      expect(response.status).toBe(201);
+      expect((response.body as ProblemAttempt).source).toBe(source);
+      expect((await detail()).attempts[0]?.source).toBe(source);
+    });
 
     it('records an attempt and schedules the next review from its start', async () => {
       const response = await record(attempt());

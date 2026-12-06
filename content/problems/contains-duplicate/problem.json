@@ -14,5 +14,22 @@
   "starterCode": "def contains_duplicate(nums: list[int]) -> bool:\n    pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Determine whether nums contains the same integer at two different positions.",
+  "constraints": ["nums can be empty; its entries are integers."],
+  "examples": [
+    {
+      "input": "nums = [8, -2, 8]",
+      "output": "true",
+      "explanation": "The value 8 occurs twice."
+    },
+    {
+      "input": "nums = []",
+      "output": "false",
+      "explanation": "There are no two positions."
+    }
+  ],
+  "hints": ["Remember values already encountered.", "What does a set membership check tell you?"],
+  "approach": "Scan the array while recording seen values in a set. Return true on the first repeated value; otherwise return false.",
+  "complexity": "For n values: expected O(n) time and O(n) auxiliary space with a hash set."
 }

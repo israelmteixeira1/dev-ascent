@@ -15,5 +15,23 @@
   "argTypes": ["tree"],
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Return the maximum number of nodes on a path from the root to a leaf. An empty tree has depth zero.",
+  "constraints": [
+    "The judge provides TreeNode with val, left and right attributes.",
+    "Examples represent trees in level order, using null for absent children; [] denotes an empty tree."
+  ],
+  "examples": [
+    {
+      "input": "root = [8, 3, 10, null, 6]",
+      "output": "3",
+      "explanation": "The longest root-to-leaf path is 8 → 3 → 6."
+    }
+  ],
+  "hints": [
+    "The empty subtree has depth zero.",
+    "How do the depths of the two child subtrees determine the parent depth?"
+  ],
+  "approach": "Traverse the tree, computing zero for an empty subtree and one plus the larger child depth for each node. An explicit stack can avoid recursion limits.",
+  "complexity": "For n nodes and height h: O(n) time and O(h) auxiliary space using depth-first traversal."
 }

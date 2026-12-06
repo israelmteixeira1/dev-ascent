@@ -15,5 +15,23 @@
   "comparator": "unordered-deep",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Find every distinct combination of three values from different positions in nums whose sum is zero. Return the combinations as lists; do not repeat a combination.",
+  "constraints": [
+    "Values are integers; a position may be used only once per triplet.",
+    "Triplet order and the order of values within each triplet do not matter."
+  ],
+  "examples": [
+    {
+      "input": "nums = [-3, 1, 2, 0, 3]",
+      "output": "[[-3, 0, 3], [-3, 1, 2]]",
+      "explanation": "Both triples sum to zero and use available positions."
+    }
+  ],
+  "hints": [
+    "Sort the values to make duplicate combinations adjacent.",
+    "Fix one value and search the remaining range from both ends."
+  ],
+  "approach": "Sort a copy, fix each distinct first value, and move two pointers according to the sum. After a match skip repeated values at both pointers so each value combination appears once.",
+  "complexity": "For n values: O(n²) time; O(n) auxiliary space for the sorted copy, excluding up to O(n²) output."
 }

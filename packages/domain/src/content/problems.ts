@@ -3,8 +3,7 @@ import { contentStatusSchema, slugSchema } from './status';
 
 /**
  * Arena problems live in `content/problems/<slug>/`: `problem.json` holds the metadata and the
- * starter code, `tests.json` the cases. The LeetCode statement is never copied — only the link
- * and a one-line summary written here.
+ * starter code and original editorial, `tests.json` the cases. Do not copy LeetCode statements.
  */
 
 export const PROBLEM_DIFFICULTIES = ['easy', 'medium', 'hard'] as const;
@@ -55,6 +54,15 @@ export const problemSchema = z
     order: z.number().int().min(1),
     /** One line, written here. Never the LeetCode statement. */
     summary: z.string().min(1),
+    statement: z.string().trim().min(1).optional(),
+    constraints: z.array(z.string().trim().min(1)).min(1).optional(),
+    examples: z
+      .array(z.object({ input: z.string().min(1), output: z.string().min(1), explanation: z.string().trim().min(1) }))
+      .min(1)
+      .optional(),
+    hints: z.array(z.string().trim().min(1)).min(1).optional(),
+    approach: z.string().trim().min(1).optional(),
+    complexity: z.string().trim().min(1).optional(),
     kind: z.enum(PROBLEM_KINDS),
     /** The function or class the harness imports from the solution. */
     entrypoint: z.string().min(1),
@@ -71,6 +79,14 @@ export const problemSchema = z
     verifiedAgainstLeetCode: z.boolean().default(false),
   })
   .superRefine((problem, ctx) => {
+    const editorialFields = ['statement', 'constraints', 'examples', 'hints', 'approach', 'complexity'] as const;
+    if (editorialFields.some((field) => problem[field] !== undefined)) {
+      for (const field of editorialFields) {
+        if (problem[field] === undefined) {
+          ctx.addIssue({ code: 'custom', path: [field], message: 'Original editorial content must be complete.' });
+        }
+      }
+    }
     const usesTolerance = problem.comparator === 'float';
     if (usesTolerance && problem.floatTolerance === undefined) {
       ctx.addIssue({ code: 'custom', path: ['floatTolerance'], message: 'The float comparator needs a tolerance.' });

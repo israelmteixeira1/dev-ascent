@@ -14,5 +14,25 @@
   "starterCode": "def is_valid(s: str) -> bool:\n    pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Decide whether a string of brackets is properly nested and every opening bracket has a matching closing bracket of the same kind.",
+  "constraints": [
+    "The input contains only (, ), [, ], { and }; it may be empty.",
+    "Closing brackets must match the most recently opened unmatched bracket."
+  ],
+  "examples": [
+    {
+      "input": "s = \"{[()]}[]\"",
+      "output": "true",
+      "explanation": "Each closing bracket matches the latest unmatched opening bracket."
+    },
+    {
+      "input": "s = \"[(])\"",
+      "output": "false",
+      "explanation": "The closing bracket ] arrives while ( is the most recent unmatched opener."
+    }
+  ],
+  "hints": ["A later opener must close before an earlier one.", "Store unmatched opening brackets in a stack."],
+  "approach": "Push each opener. For each closer, reject if the stack is empty or its top has the wrong type; otherwise pop. Accept only if the stack is empty at the end.",
+  "complexity": "For n brackets: O(n) time and O(n) auxiliary space in the worst case."
 }

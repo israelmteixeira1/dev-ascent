@@ -16,5 +16,23 @@
   "returnType": "linked-list",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Merge the sorted linked lists in lists into one sorted linked list containing every input value, including duplicates. Return its head.",
+  "constraints": [
+    "Each input list is sorted in nondecreasing order; there may be no lists or empty lists.",
+    "The judge supplies ListNode with val and next, and displays linked lists as arrays."
+  ],
+  "examples": [
+    {
+      "input": "lists = [[-2, 4], [0, 4], []]",
+      "output": "[-2, 0, 4, 4]",
+      "explanation": "The result includes both occurrences of 4 and ignores the empty list."
+    }
+  ],
+  "hints": [
+    "Only the current head of each nonempty list can be the next smallest value.",
+    "Use a min-heap to select among these heads; include a tie-breaker for equal values."
+  ],
+  "approach": "Place each nonempty list head in a min-heap with a comparable tie-breaker. Repeatedly take the smallest node, append it to the result, and insert its successor if present.",
+  "complexity": "For N total nodes and k lists: O(k + N log(k + 1)) time and O(k) auxiliary space, excluding the output list."
 }

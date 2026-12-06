@@ -14,5 +14,26 @@
   "starterCode": "class LRUCache:\n    def __init__(self, capacity: int):\n        pass\n\n    def get(self, key: int) -> int:\n        pass\n\n    def put(self, key: int, value: int) -> None:\n        pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Implement LRUCache with get and put. A successful read or any write makes that key most recently used. When inserting a new key into a full cache, evict the least recently used key.",
+  "constraints": [
+    "capacity is positive.",
+    "get and put should each run in expected O(1) time.",
+    "get(key) returns its value or -1 when absent; put(key, value) returns None.",
+    "Updating an existing key replaces its value without evicting another key.",
+    "The constructor and each put produce null in the operation-result display."
+  ],
+  "examples": [
+    {
+      "input": "LRUCache(2); put(4, 40); put(5, 50); get(4); put(6, 60); get(5); get(6)",
+      "output": "[null, null, null, 40, null, -1, 60]",
+      "explanation": "Reading 4 makes 5 least recent, so inserting 6 evicts 5."
+    }
+  ],
+  "hints": [
+    "A map can locate an entry quickly.",
+    "Maintain a separate order that supports moving and removing entries in constant time."
+  ],
+  "approach": "Combine a hash map from keys to nodes with a doubly linked list ordered by recency. Move accessed nodes to one end and evict from the other; update both structures together.",
+  "complexity": "For capacity c: expected O(1) time per get or put with hashing, and O(c) auxiliary space."
 }

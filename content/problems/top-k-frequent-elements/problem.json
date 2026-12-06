@@ -15,5 +15,21 @@
   "comparator": "unordered",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Return the k distinct values with the highest occurrence counts in nums.",
+  "constraints": [
+    "1 <= k <= the number of distinct values.",
+    "Returned values may appear in any order.",
+    "Inputs have an unambiguous set of k most frequent values: no tie crosses the selection boundary."
+  ],
+  "examples": [
+    {
+      "input": "nums = [8, 8, 8, 6, 6, 1], k = 2",
+      "output": "[8, 6]",
+      "explanation": "8 occurs three times and 6 occurs twice, more often than 1."
+    }
+  ],
+  "hints": ["Count occurrences first.", "A min-heap of size k can retain the most frequent keys."],
+  "approach": "Count each value with a map. Maintain a min-heap of at most k count-and-value pairs and remove the least frequent when necessary; return the retained values.",
+  "complexity": "For n values and d distinct values: expected O(n + d log(k + 1)) time and O(d + k) auxiliary space, excluding output."
 }

@@ -22,6 +22,19 @@ const problem = {
 const parse = (raw: unknown) => problemSchema.safeParse(raw);
 
 describe('problemSchema', () => {
+  it('preserves a complete original editorial and rejects incomplete editorials', () => {
+    const editorial = {
+      statement: 'Find a pair.',
+      constraints: ['Two or more values.'],
+      examples: [{ input: '[2, 7], 9', output: '[0, 1]', explanation: '2 + 7 = 9.' }],
+      hints: ['Remember earlier values.'],
+      approach: 'Use a map.',
+      complexity: 'O(n) time and space.',
+    };
+    expect(problemSchema.parse({ ...problem, ...editorial })).toMatchObject(editorial);
+    expect(parse({ ...problem, statement: editorial.statement }).success).toBe(false);
+    expect(parse({ ...problem, ...editorial, examples: [{ input: 'x', output: 'y' }] }).success).toBe(false);
+  });
   it('accepts a function problem', () => {
     expect(parse(problem).success).toBe(true);
   });

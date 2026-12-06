@@ -71,7 +71,15 @@ export function ArenaPage() {
         </div>
       )}
       {Array.isArray(problems) && problems.length === 0 && (
-        <p className={pages.notice}>This track has no problems yet.</p>
+        <p className={pages.notice}>
+          This track has no problems yet. Choose another track using the selector above.
+          {track.slug === 'general' && (
+            <>
+              {' '}
+              <Link to="/arena?track=telnyx-ai-fde">Explore Telnyx — AI Forward Deployed Engineer</Link> instead.
+            </>
+          )}
+        </p>
       )}
       {Array.isArray(problems) && problems.length > 0 && (
         <>

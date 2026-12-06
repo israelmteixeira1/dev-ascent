@@ -14,5 +14,23 @@
   "starterCode": "def length_of_longest_substring(s: str) -> int:\n    pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Return the length of the longest contiguous portion of s in which no character occurs twice.",
+  "constraints": [
+    "The empty string has answer 0.",
+    "Spaces and symbols count as characters; comparisons are case-sensitive."
+  ],
+  "examples": [
+    {
+      "input": "s = \"cabca!\"",
+      "output": "4",
+      "explanation": "The contiguous substring \"bca!\" has four different characters."
+    }
+  ],
+  "hints": [
+    "Maintain a window with no duplicate characters.",
+    "Record last positions and never move the left boundary backward."
+  ],
+  "approach": "Scan characters with a sliding window and a map of last positions. On a repeated character inside the window, move its left boundary just past the previous occurrence; track the largest window.",
+  "complexity": "For n characters and d distinct characters: expected O(n) time and O(d) auxiliary space."
 }

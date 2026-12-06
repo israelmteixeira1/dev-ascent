@@ -113,6 +113,7 @@ export const problemAttempts = pgTable(
     failedTest: text('failed_test'),
     /** "Where I got stuck". */
     stuckNote: text('stuck_note').notNull().default(''),
+    source: text('source'),
     createdAt: createdAt(),
   },
   (t) => [

@@ -1,5 +1,36 @@
 .page {
-  max-width: 1040px;
+  max-width: 1600px;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.description,
+.rightPanel {
+  min-width: 0;
+}
+.editorialText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.description {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 801px) {
+  .description {
+    max-height: 80vh;
+    overflow-y: auto;
+  }
+}
+@media (max-width: 800px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .trackPicker,
@@ -12,6 +43,12 @@
 
 .trackPicker {
   margin-top: var(--space-5);
+  max-width: 100%;
+}
+
+.trackPicker select {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .trackPicker select,

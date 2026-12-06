@@ -19,6 +19,7 @@ import { JudgeBusyError, JudgeService, JudgeUnavailableError } from './judge/jud
 import {
   PROBLEM_ATTEMPTS_STORE,
   type ProblemAttemptRow,
+  type ProblemProgressRow,
   type ProblemAttemptsStore,
 } from './problem-attempts.repository';
 
@@ -26,6 +27,7 @@ const problemNotFound = () => new ApiException(404, 'not_found', 'Problem not fo
 
 /** How far ahead of the server clock a start time may be: a little drift, not a future attempt. */
 const CLOCK_SKEW_MS = 60_000;
+const ATTEMPTS_LIMIT = 50;
 
 const toAttempt = (row: ProblemAttemptRow): ProblemAttempt => ({
   id: row.id,
@@ -34,10 +36,11 @@ const toAttempt = (row: ProblemAttemptRow): ProblemAttempt => ({
   outcome: row.outcome,
   failedTest: row.failedTest,
   stuckNote: row.stuckNote,
+  source: row.source,
 });
 
 /** `rows` are one problem's attempts, oldest first. */
-function toProgress(rows: readonly ProblemAttemptRow[], now: Date): ProblemProgress {
+function toProgress(rows: readonly Pick<ProblemProgressRow, 'startedAt' | 'outcome'>[], now: Date): ProblemProgress {
   const last = rows.at(-1);
   const next = nextProblemReview(rows);
   return {
@@ -84,28 +87,42 @@ export class ArenaService {
   async problems(userId: string, track: string): Promise<ProblemSummary[]> {
     if (!this.catalog.hasTrack(track)) throw new ApiException(404, 'not_found', 'Track not found.');
     const now = this.clock();
-    const bySlug = new Map<string, ProblemAttemptRow[]>();
+    const bySlug = new Map<string, ProblemProgressRow[]>();
     for (const row of await this.store.listByUser(userId)) {
-      bySlug.set(row.problemSlug, [...(bySlug.get(row.problemSlug) ?? []), row]);
+      const rows = bySlug.get(row.problemSlug) ?? [];
+      rows.push(row);
+      bySlug.set(row.problemSlug, rows);
     }
     return this.catalog
       .problemsOf(track)
       .map((entry) => toSummary(entry, toProgress(bySlug.get(entry.problem.slug) ?? [], now)));
   }
 
-  async problem(userId: string, slug: string): Promise<ArenaProblem> {
+  async problem(
+    userId: string,
+    slug: string,
+  ): Promise<ArenaProblem & { attemptsLimit: number; attemptsTruncated: boolean }> {
     const entry = this.find(slug);
-    const rows = await this.store.listByProblem(userId, slug);
+    const progressRows = (await this.store.listByUser(userId)).filter((row) => row.problemSlug === slug);
+    const rows = await this.store.listRecentByProblem(userId, slug, ATTEMPTS_LIMIT + 1);
     const { problem, tests } = entry;
     return {
-      ...toSummary(entry, toProgress(rows, this.clock())),
+      ...toSummary(entry, toProgress(progressRows, this.clock())),
       kind: problem.kind,
       functionSignature: problem.functionSignature,
       starterCode: problem.starterCode,
       timeLimitS: problem.timeLimitS,
+      statement: problem.statement,
+      constraints: problem.constraints,
+      examples: problem.examples,
+      hints: problem.hints,
+      approach: problem.approach,
+      complexity: problem.complexity,
       visibleCases: tests.visible,
       hiddenCaseCount: tests.hidden.length,
-      attempts: rows.map(toAttempt).reverse(),
+      attempts: rows.slice(0, ATTEMPTS_LIMIT).map(toAttempt),
+      attemptsLimit: ATTEMPTS_LIMIT,
+      attemptsTruncated: rows.length > ATTEMPTS_LIMIT,
     };
   }
 
@@ -126,6 +143,14 @@ export class ArenaService {
       error: result.error,
       cases: result.cases.map((c, i) => toCaseReport(cases[i]!, c, i >= tests.visible.length)),
     };
+  }
+
+  async attempts(userId: string, slug: string, cursor: string | undefined, limit: number) {
+    this.find(slug);
+    const rows = await this.store.pageByProblem(userId, slug, cursor, limit + 1);
+    if (!rows) throw new ApiException(400, 'invalid_request', 'Invalid cursor.');
+    const page = rows.slice(0, limit);
+    return { attempts: page.map(toAttempt), nextCursor: rows.length > limit ? page.at(-1)!.id : null };
   }
 
   async recordAttempt(userId: string, slug: string, request: RecordAttemptRequest): Promise<ProblemAttempt> {

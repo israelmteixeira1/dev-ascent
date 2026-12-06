@@ -14,5 +14,28 @@
   "starterCode": "def can_finish(num_courses: int, prerequisites: list[list[int]]) -> bool:\n    pass\n",
   "timeLimitS": 2,
   "status": "draft",
-  "verifiedAgainstLeetCode": false
+  "verifiedAgainstLeetCode": false,
+  "statement": "Decide whether all courses can be completed when each pair [course, prerequisite] requires the second course to be completed first.",
+  "constraints": [
+    "Courses are numbered 0 through num_courses - 1.",
+    "Prerequisites are directed dependencies; disconnected groups also matter."
+  ],
+  "examples": [
+    {
+      "input": "num_courses = 4, prerequisites = [[1, 0], [3, 1]]",
+      "output": "true",
+      "explanation": "Courses 0, 1, and 3 can be taken in that order; course 2 is independent."
+    },
+    {
+      "input": "num_courses = 2, prerequisites = [[0, 1], [1, 0]]",
+      "output": "false",
+      "explanation": "Each course waits for the other."
+    }
+  ],
+  "hints": [
+    "Represent prerequisites as directed edges.",
+    "Can you repeatedly remove a course with no unmet prerequisites?"
+  ],
+  "approach": "Build edges from prerequisite to course and count incoming edges. Process courses with zero incoming edges, reducing their neighbors’ counts. All courses are feasible exactly when all are processed.",
+  "complexity": "For V courses and E pairs: O(V + E) time and O(V + E) auxiliary space."
 }
