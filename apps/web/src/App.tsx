@@ -9,6 +9,7 @@ import { ReviewPage } from './flashcards/ReviewPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { ChallengeIntroPage } from './pages/ChallengeIntroPage';
 import { HomePage } from './pages/HomePage';
+import { InterviewRoute } from './pages/InterviewRoute';
 import { HowSimulationWorksPage } from './pages/HowSimulationWorksPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -26,6 +27,7 @@ export function App() {
           {/* Everything else needs a session. */}
           <Route element={<RequireAuth />}>
             <Route path="/" element={<HomePage />} />
+            <Route path="/interviews" element={<InterviewRoute />} />
             <Route path="/flashcards" element={<FlashcardsPage />} />
             <Route path="/flashcards/review" element={<ReviewPage />} />
             <Route path="/arena" element={<ArenaPage />} />

@@ -22,7 +22,8 @@ export class ApiError extends Error {
 }
 
 type ApiInit = {
-  method?: 'GET' | 'POST' | 'PUT';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  idempotencyKey?: string;
   body?: unknown;
   /** Ask for a request that survives the page closing. Sent without it when the body is too large. */
   keepalive?: boolean;
@@ -41,6 +42,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     init.keepalive === true &&
     (text === undefined || new TextEncoder().encode(text).byteLength <= KEEPALIVE_LIMIT_BYTES);
   const headers: Record<string, string> = { Accept: 'application/json', [CSRF_HEADER]: '1' };
+  if (init.idempotencyKey) headers['Idempotency-Key'] = init.idempotencyKey;
   if (text !== undefined) headers['Content-Type'] = 'application/json';
   if (!init.bootstrap && expectedUserId !== undefined) headers[SESSION_USER_HEADER] = expectedUserId;
 

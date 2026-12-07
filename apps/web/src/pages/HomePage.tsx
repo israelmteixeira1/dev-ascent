@@ -1,10 +1,18 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
+import { trackOrDefault } from '../content/tracks';
 import { useSession } from '../auth/session';
+import { useInterviewCapability } from '../auth/interview-capability';
 import styles from './pages.module.css';
+import { Journey } from './Journey';
 
 export function HomePage() {
   const { user, signOut } = useSession();
+  const capability = useInterviewCapability();
+  const [params] = useSearchParams();
+  const trackQuery = params.has('track')
+    ? `?${new URLSearchParams({ track: trackOrDefault(params.get('track')).slug })}`
+    : '';
   const [signOutFailed, setSignOutFailed] = useState(false);
   const onSignOut = () => {
     setSignOutFailed(false);
@@ -28,7 +36,23 @@ export function HomePage() {
           </p>
         )}
       </header>
+      <Journey />
+      {capability.status === 'error' && (
+        <p role="status">
+          Could not check interview availability.{' '}
+          <button type="button" onClick={capability.retry}>
+            Try again
+          </button>
+        </p>
+      )}
       <ul className={styles.cards}>
+        {capability.status === 'on' && (
+          <li>
+            <Link className={styles.card} to={`/interviews${trackQuery}`}>
+              <span className={styles.cardTitle}>Guided interviews</span>
+            </Link>
+          </li>
+        )}
         <li>
           <Link className={styles.card} to="/system-design">
             <span className={styles.cardTitle}>System Design Lab</span>
@@ -38,7 +62,7 @@ export function HomePage() {
           </Link>
         </li>
         <li>
-          <Link className={styles.card} to="/flashcards">
+          <Link className={styles.card} to={`/flashcards${trackQuery}`}>
             <span className={styles.cardTitle}>Flashcards</span>
             <span className={styles.cardText}>
               Review concepts every day with spaced repetition and rehearse your behavioral stories.
@@ -46,7 +70,7 @@ export function HomePage() {
           </Link>
         </li>
         <li>
-          <Link className={styles.card} to="/arena">
+          <Link className={styles.card} to={`/arena${trackQuery}`}>
             <span className={styles.cardTitle}>LeetCode Arena</span>
             <span className={styles.cardText}>
               Solve coding problems in Python against a timer, with a local judge and spaced reviews.

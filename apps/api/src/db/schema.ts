@@ -1,6 +1,53 @@
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
-import type { ArchitectureGraph, AttemptOutcome, LeitnerBox, ReviewResult } from '@devascent/domain';
+import { bigserial, check, index, integer, jsonb, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import type { ArchitectureGraph, AttemptOutcome, Interview, LeitnerBox, ReviewResult } from '@devascent/domain';
+
+export const interviewDigestIdentity = pgTable(
+  'interview_digest_identity',
+  { id: integer('id').primaryKey(), fingerprint: text('fingerprint') },
+  (t) => [check('interview_digest_identity_singleton', sql`${t.id} = 1`)],
+);
+
+export const interviews = pgTable(
+  'interviews',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    state: jsonb('state').$type<Interview>().notNull(),
+    creationKey: text('creation_key'),
+    creationDurationSeconds: integer('creation_duration_seconds'),
+  },
+  (t) => [
+    index('interviews_user_id_idx').on(t.userId),
+    unique('interviews_user_creation_key_unique').on(t.userId, t.creationKey),
+  ],
+);
+
+export const interviewCreationTombstones = pgTable(
+  'interview_creation_tombstones',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    key: text('key').notNull(),
+  },
+  (t) => [unique('interview_creation_tombstones_user_key_unique').on(t.userId, t.key)],
+);
+
+export const interviewReceipts = pgTable(
+  'interview_receipts',
+  {
+    interviewId: uuid('interview_id')
+      .notNull()
+      .references(() => interviews.id, { onDelete: 'cascade' }),
+    sequence: bigserial('sequence', { mode: 'bigint' }).notNull(),
+    key: text('key').notNull(),
+    digest: text('digest').notNull(),
+  },
+  (t) => [unique('interview_receipts_key_unique').on(t.interviewId, t.key)],
+);
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 

@@ -3,6 +3,7 @@
  */
 export const API_ERROR_CODES = [
   'invalid_request',
+  'interview_limit_reached',
   'unauthorized',
   'forbidden',
   'not_found',

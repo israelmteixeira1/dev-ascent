@@ -252,8 +252,10 @@ export function ProblemPage() {
   return (
     <main className={`${pages.page} ${styles.page}`}>
       <nav className={pages.breadcrumb} aria-label="Breadcrumb">
-        <Link to="/">DevAscent</Link> /{' '}
-        <Link to={track ? `/arena?${new URLSearchParams({ track })}` : '/arena'}>LeetCode Arena</Link>
+        <Link to={params.has('track') ? `/?${new URLSearchParams({ track: params.get('track') ?? '' })}` : '/'}>
+          DevAscent
+        </Link>{' '}
+        / <Link to={track ? `/arena?${new URLSearchParams({ track })}` : '/arena'}>LeetCode Arena</Link>
       </nav>
       {problem === null && (
         <p className={pages.notice} role="status">
@@ -836,6 +838,7 @@ function FinishAttempt({
   return (
     <section className={`${pages.section} ${styles.finish}`} aria-label="Finish the attempt">
       <h2>Finish the attempt</h2>
+      {current && <p className={pages.notice}>Current judge report (not a certified result).</p>}
       <p className={pages.notice}>
         {runFailed || lastReport?.status === 'judge-error'
           ? 'The latest run could not be completed; its result says nothing about your code.'
@@ -919,7 +922,10 @@ function History({
     <section className={pages.section} aria-label="Your attempts">
       <h2>Your attempts</h2>
       {attempts.length > 0 && (
-        <p className={pages.notice}>History does not distinguish self-assessed outcomes from judge results.</p>
+        <p className={pages.notice}>
+          Outcomes are client-reported and are not certified. History does not distinguish self-assessed outcomes from
+          judge results.
+        </p>
       )}
       {attempts.length === 0 ? (
         <p className={pages.notice}>No attempt yet.</p>
@@ -929,7 +935,7 @@ function History({
             <li key={a.id}>
               <p className={pages.meta}>
                 <span className={`${styles.caseStatus} ${a.outcome === 'passed' ? styles.passed : styles.failed}`}>
-                  {a.outcome === 'passed' ? 'Passed' : 'Failed'}
+                  Recorded outcome: {a.outcome === 'passed' ? 'Passed' : 'Failed'}
                 </span>
                 <span>{formatDate(a.startedAt)}</span>
                 <span>{formatDuration(a.durationSeconds)}</span>

@@ -29,6 +29,48 @@
       "when": 1796517357403,
       "tag": "0003_nifty_surge",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796596456733,
+      "tag": "0004_certain_squirrel_girl",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796596555900,
+      "tag": "0005_tranquil_ultimo",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796597020527,
+      "tag": "0006_public_lyja",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796598214069,
+      "tag": "0007_common_luckman",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796612566136,
+      "tag": "0008_cheerful_human_fly",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796613395903,
+      "tag": "0009_stale_silver_centurion",
+      "breakpoints": true
     }
   ]
 }

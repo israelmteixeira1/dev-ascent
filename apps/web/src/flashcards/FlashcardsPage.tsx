@@ -41,7 +41,9 @@ export function FlashcardsPage() {
   return (
     <main className={pages.page}>
       <nav className={pages.breadcrumb} aria-label="Breadcrumb">
-        <Link to="/">DevAscent</Link>
+        <Link to={params.has('track') ? `/?${new URLSearchParams({ track: params.get('track') ?? '' })}` : '/'}>
+          DevAscent
+        </Link>
       </nav>
       <header className={pages.header}>
         <h1>Flashcards</h1>

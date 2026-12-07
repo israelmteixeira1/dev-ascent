@@ -11,10 +11,12 @@ export type Env = {
   allowedGithubIds: ReadonlySet<string>;
   testLogin: boolean;
   sessionTtlDays: number;
+  interviewEnabled: boolean;
+  interviewDigestKey: string | null;
   /**
    * `local` runs Python straight on this machine, without isolation: only for the author's own
-   * code on their own computer. `docker` runs each solution in a locked-down container, the only
-   * mode a server may use. `disabled` turns the arena's judge off.
+   * code on their own computer. `docker` is reserved but blocked until isolation is validated.
+   * `disabled` turns the arena's judge off.
    */
   judge: { mode: JudgeMode; pythonBin: string | null; dockerImage: string };
 };
@@ -57,6 +59,11 @@ const schema = z.object({
     .default('')
     .refine((value) => value.split(',').every((id) => id.trim() === '' || /^\d+$/.test(id.trim()))),
   AUTH_TEST_LOGIN: z.enum(['true', 'false']).default('false'),
+  INTERVIEW_ENABLED: z.enum(['true', 'false']).default('false'),
+  INTERVIEW_DIGEST_KEY: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/i)
+    .optional(),
   SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   JUDGE_MODE: z.enum(JUDGE_MODES).optional(),
   JUDGE_DOCKER_IMAGE: imageSchema.default(DEFAULT_JUDGE_IMAGE),
@@ -79,6 +86,7 @@ export function parseEnv(raw: Record<string, string | undefined>): Env {
 
   const values = result.data;
   const invalid = new Set<string>();
+  if (values.INTERVIEW_ENABLED === 'true' && !values.INTERVIEW_DIGEST_KEY) invalid.add('INTERVIEW_DIGEST_KEY');
   const hasId = values.GITHUB_CLIENT_ID !== undefined;
   const hasSecret = values.GITHUB_CLIENT_SECRET !== undefined;
   if (hasId !== hasSecret) {
@@ -111,6 +119,8 @@ export function parseEnv(raw: Record<string, string | undefined>): Env {
     ),
     testLogin: values.AUTH_TEST_LOGIN === 'true',
     sessionTtlDays: values.SESSION_TTL_DAYS,
+    interviewEnabled: values.INTERVIEW_ENABLED === 'true',
+    interviewDigestKey: values.INTERVIEW_DIGEST_KEY ?? null,
     judge: {
       mode: values.JUDGE_MODE ?? 'disabled',
       pythonBin: values.PYTHON_BIN ?? null,

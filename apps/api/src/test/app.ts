@@ -10,6 +10,7 @@ import { parseEnv } from '../config/env';
 /** Defaults for test apps. The database URL is never connected to by unit tests. */
 export const TEST_CONFIG: Record<string, string> = {
   NODE_ENV: 'test',
+  INTERVIEW_DIGEST_KEY: '0123456789abcdef'.repeat(4),
   DATABASE_URL: 'postgres://localhost:5432/devascent_test',
   APP_ORIGIN: 'http://localhost:5173',
 };
@@ -17,6 +18,7 @@ export const TEST_CONFIG: Record<string, string> = {
 export type TestAppOptions = {
   env?: Record<string, string>;
   controllers?: Type[];
+  imports?: Type[];
   overrides?: { provide: unknown; useValue: unknown }[];
 };
 
@@ -24,7 +26,7 @@ export type TestAppOptions = {
 export async function createTestApp(options: TestAppOptions = {}): Promise<NestExpressApplication> {
   const config = parseEnv({ ...TEST_CONFIG, ...options.env });
   let builder = Test.createTestingModule({
-    imports: [AppModule.register(config, { controllers: options.controllers ?? [] })],
+    imports: [AppModule.register(config, { controllers: options.controllers ?? [] }), ...(options.imports ?? [])],
   });
   for (const override of options.overrides ?? []) {
     builder = builder.overrideProvider(override.provide).useValue(override.useValue);

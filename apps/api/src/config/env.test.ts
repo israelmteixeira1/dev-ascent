@@ -6,6 +6,17 @@ const PROD_BASE = { ...BASE, APP_ORIGIN: 'https://localhost:5173' };
 const GITHUB = { GITHUB_CLIENT_ID: '<GITHUB_CLIENT_ID>', GITHUB_CLIENT_SECRET: '<GITHUB_CLIENT_SECRET>' };
 
 describe('parseEnv', () => {
+  it('disables interviews by default and requires a valid secret only when enabled', () => {
+    expect(parseEnv(BASE).interviewEnabled).toBe(false);
+    expect(() => parseEnv({ ...BASE, INTERVIEW_ENABLED: 'true' })).toThrow(/INTERVIEW_DIGEST_KEY/);
+    expect(() => parseEnv({ ...BASE, INTERVIEW_ENABLED: 'yes' })).toThrow(/INTERVIEW_ENABLED/);
+    expect(() => parseEnv({ ...BASE, INTERVIEW_ENABLED: 'true', INTERVIEW_DIGEST_KEY: 'secret' })).toThrow(
+      /INTERVIEW_DIGEST_KEY/,
+    );
+    expect(
+      parseEnv({ ...BASE, INTERVIEW_ENABLED: 'true', INTERVIEW_DIGEST_KEY: 'ab'.repeat(32) }).interviewEnabled,
+    ).toBe(true);
+  });
   it('accepts only canonical HTTP or HTTPS origins and requires HTTPS in production', () => {
     for (const APP_ORIGIN of ['ftp://example.com', 'null', 'https://example.com/path', 'https://user@example.com']) {
       expect(() => parseEnv({ ...BASE, APP_ORIGIN })).toThrow(/APP_ORIGIN/);

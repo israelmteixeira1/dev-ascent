@@ -565,7 +565,8 @@ describe('arena problem', () => {
     expect(new Date(body.startedAt as string).getTime()).not.toBeNaN();
 
     const history = screen.getByRole('region', { name: 'Your attempts' });
-    expect(history).toHaveTextContent('FailedNov 16, 20261 min 15 sFailed on “equal values”');
+    expect(history).toHaveTextContent('Recorded outcome: FailedNov 16, 20261 min 15 sFailed on “equal values”');
+    expect(history).toHaveTextContent('Outcomes are client-reported and are not certified');
     expect(history).toHaveTextContent('Used the same index twice.');
     // A new attempt: the results and the note are gone.
     expect(screen.queryByRole('region', { name: 'Results' })).not.toBeInTheDocument();
@@ -865,6 +866,7 @@ describe('arena problem', () => {
     });
     await userEvent.click(screen.getByRole('button', { name: 'Run' }));
     expect(await screen.findByText('Your last run passed every case.')).toBeInTheDocument();
+    expect(screen.getByText('Current judge report (not a certified result).')).toBeInTheDocument();
     await chooseManualIfNeeded();
     await userEvent.click(screen.getByRole('button', { name: 'Save attempt' }));
     await screen.findByText(/Attempt saved/);

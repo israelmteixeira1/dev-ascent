@@ -1,0 +1,1 @@
+ALTER TABLE "interview_receipts" ADD COLUMN "sequence" bigserial NOT NULL;
