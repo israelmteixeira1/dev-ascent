@@ -1,12 +1,40 @@
 import { execFileSync } from 'node:child_process';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { FunctionCase } from '@devascent/domain';
-import { AppConfig, DEFAULT_JUDGE_IMAGE, parseEnv } from '../../config/env';
-import { JudgeService } from './judge.service';
+import { answerMatches, type FunctionCase } from '@devascent/domain';
+import { DEFAULT_JUDGE_IMAGE } from '../../config/env';
 import { dockerEnv } from './python';
-import { dockerRunArgs } from './runner';
+import { dockerRunArgs, runInDocker } from './runner';
 
-const BASE = { DATABASE_URL: 'postgres://localhost/devascent', APP_ORIGIN: 'http://localhost:5173' };
+function dockerAvailable(): boolean {
+  try {
+    execFileSync('docker', ['info'], { stdio: 'ignore', timeout: 15_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function requireDockerIfRequested(required: boolean, available: boolean): void {
+  if (required && !available) throw new Error('Docker is required but the daemon is unavailable (docker info failed).');
+}
+
+const dockerIsAvailable = dockerAvailable();
+
+describe('docker availability policy', () => {
+  it('requires a working daemon when Docker tests are explicitly required', () => {
+    expect(() => requireDockerIfRequested(true, false)).toThrow(/Docker.*unavailable/i);
+    expect(() => requireDockerIfRequested(true, true)).not.toThrow();
+    expect(() => requireDockerIfRequested(false, false)).not.toThrow();
+  });
+
+  it('enforces REQUIRE_DOCKER_TESTS when set', () => {
+    const value = process.env.REQUIRE_DOCKER_TESTS;
+    if (value !== undefined && value !== '1') {
+      throw new Error('REQUIRE_DOCKER_TESTS must be unset or set to 1.');
+    }
+    requireDockerIfRequested(value === '1', dockerIsAvailable);
+  });
+});
 
 describe('docker run arguments', () => {
   const args = dockerRunArgs('python:3.12-slim', '/tmp/devascent-judge-x', 'devascent-judge-1');
@@ -61,36 +89,30 @@ describe('docker client environment', () => {
   });
 });
 
-function dockerAvailable(): boolean {
-  try {
-    execFileSync('docker', ['info'], { stdio: 'ignore', timeout: 15_000 });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 const judgeContainers = () =>
   execFileSync('docker', ['ps', '--all', '--filter', 'name=devascent-judge-', '--format', '{{.Names}}'], {
     encoding: 'utf8',
   }).trim();
 
-const PROBLEM = { kind: 'function', entrypoint: 'two_sum', comparator: 'unordered', timeLimitS: 1 } as const;
+const PROBLEM = { kind: 'function', entrypoint: 'two_sum', timeLimitMs: 1_000 } as const;
 const CASES: FunctionCase[] = [{ name: 'pair', args: [[2, 7, 11, 15], 9], expected: [0, 1] }];
+const docker = { command: 'docker', image: DEFAULT_JUDGE_IMAGE };
+const run = (source: string, image = docker.image) =>
+  runInDocker({ ...docker, image }, { ...PROBLEM, cases: CASES, source });
 
-// Real containers: the CI runner has Docker; a machine with the daemon stopped skips these.
-describe.runIf(dockerAvailable())('judge in docker', { timeout: 60_000 }, () => {
-  const judge = new JudgeService(new AppConfig(parseEnv({ ...BASE, JUDGE_MODE: 'docker' })));
-
+// Only run these infrastructure checks on a machine with a working Docker daemon.
+// This does not enable JudgeService or establish that the sandbox is safe for hostile code.
+describe.runIf(dockerIsAvailable)('docker runner', { timeout: 60_000 }, () => {
   beforeAll(() => {
     execFileSync('docker', ['pull', '--quiet', DEFAULT_JUDGE_IMAGE], { stdio: 'ignore', timeout: 240_000 });
   }, 250_000);
 
   it('runs a solution and judges it', async () => {
     const source = 'def two_sum(nums, target):\n    return [1, 0]\n';
-    const result = await judge.run(PROBLEM, CASES, source);
-    expect(result).toMatchObject({ status: 'passed', error: null });
-    expect(result.cases[0]).toMatchObject({ status: 'passed', actual: [1, 0] });
+    const result = await run(source);
+    expect(result).toMatchObject({ outcome: 'ran', cases: [{ outcome: 'returned', actual: [1, 0] }] });
+    if (result.outcome !== 'ran' || result.cases[0]?.outcome !== 'returned') throw new Error('Expected a result');
+    expect(answerMatches('unordered', CASES[0]!.expected, result.cases[0].actual)).toBe(true);
   });
 
   it('gives the solution no network, no writes and no privileged user', async () => {
@@ -111,25 +133,25 @@ def two_sum(nums, target):
         facts.append("read-only")
     return facts
 `;
-    const result = await judge.run(PROBLEM, CASES, source);
-    expect(result.status).toBe('failed');
-    expect(result.cases[0]?.actual).toEqual([65534, 'no network', 'read-only']);
+    const result = await run(source);
+    expect(result).toMatchObject({
+      outcome: 'ran',
+      cases: [{ outcome: 'returned', actual: [65534, 'no network', 'read-only'] }],
+    });
   });
 
   it('stops a solution that never ends and removes its container', async () => {
     const source = 'def two_sum(nums, target):\n    while True:\n        pass\n';
-    const result = await judge.run(PROBLEM, CASES, source);
-    expect(result.cases.map((c) => c.status)).toEqual(['timeout']);
+    const result = await run(source);
+    expect(result).toMatchObject({ outcome: 'ran', cases: [{ outcome: 'timeout' }] });
     // docker kill and --rm finish a moment after the run returns.
     await expect.poll(judgeContainers, { timeout: 15_000, interval: 250 }).toBe('');
   });
 
   it('reports a missing image instead of pulling it', async () => {
-    const missing = new JudgeService(
-      new AppConfig(parseEnv({ ...BASE, JUDGE_MODE: 'docker', JUDGE_DOCKER_IMAGE: 'devascent/no-such-image:0' })),
-    );
-    const result = await missing.run(PROBLEM, CASES, 'def two_sum(nums, target):\n    return [0, 1]\n');
-    expect(result.status).toBe('judge-error');
+    const result = await run('def two_sum(nums, target):\n    return [0, 1]\n', 'devascent/no-such-image:0');
+    expect(result.outcome).toBe('judge-error');
+    if (result.outcome !== 'judge-error') throw new Error('Expected a missing-image error');
     expect(result.error).toMatch(/no-such-image|No such image/i);
   });
 });

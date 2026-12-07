@@ -10,10 +10,10 @@ import {
   type RunResult,
 } from '@devascent/domain';
 import { AppConfig } from '../../config/env';
-import { runInDocker, runLocally, type CaseOutcome, type RunOutcome, type RunSpec } from './runner';
+import { runLocally, type CaseOutcome, type RunOutcome, type RunSpec } from './runner';
 import { interpreterFor, pythonCommand, type PythonCommand } from './python';
 
-/** JUDGE_MODE is `disabled`. */
+/** Execution is disabled or the selected runner is not validated. */
 export class JudgeUnavailableError extends Error {
   constructor() {
     super('The judge is turned off on this server.');
@@ -52,7 +52,10 @@ export class JudgeService {
 
   /** Runs every case, in order, and compares each answer with the expected one. */
   async run(problem: JudgedProblem, cases: ProblemCase[], source: string): Promise<RunResult> {
-    if (this.config.env.judge.mode === 'disabled') throw new JudgeUnavailableError();
+    // Docker isolation and the multi-case harness have not been validated for hostile code.
+    // Fail closed rather than silently falling back to host execution.
+    if (this.config.env.judge.mode !== 'local' || this.config.env.nodeEnv === 'production')
+      throw new JudgeUnavailableError();
     if (source.length > JUDGE_LIMITS.maxSourceChars) throw new SolutionTooLargeError();
     if (this.running) throw new JudgeBusyError();
     this.running = true;
@@ -85,8 +88,6 @@ export class JudgeService {
   }
 
   private async execute(spec: RunSpec): Promise<RunOutcome> {
-    const { judge } = this.config.env;
-    if (judge.mode === 'docker') return runInDocker({ command: 'docker', image: judge.dockerImage }, spec);
     let python: PythonCommand;
     try {
       python = await interpreterFor(this.python);
