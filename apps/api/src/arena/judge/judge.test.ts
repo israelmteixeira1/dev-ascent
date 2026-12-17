@@ -1,4 +1,5 @@
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import type { FunctionCase, OperationsCase } from '@devascent/domain';
@@ -246,11 +247,30 @@ class Stack:
     expect(result.cases[0]).toMatchObject({ status: 'passed', stdout: 'ação ✓\n' });
   });
 
-  it('removes its temporary directory', async () => {
-    const before = readdirSync(tmpdir()).filter((n) => n.startsWith('devascent-judge-')).length;
-    await judge().run(TWO_SUM, CASES, CORRECT);
-    expect(readdirSync(tmpdir()).filter((n) => n.startsWith('devascent-judge-')).length).toBe(before);
-  });
+  it.each(['success', 'error'] as const)(
+    'removes its temporary directory on %s despite another run ending',
+    async (outcome) => {
+      const root = mkdtempSync(path.join(tmpdir(), 'devascent-test-'));
+      const other = mkdtempSync(path.join(tmpdir(), 'devascent-judge-'));
+      const previous = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP };
+      try {
+        Object.assign(process.env, { TMPDIR: root, TMP: root, TEMP: root });
+        const before = readdirSync(root);
+        const source = outcome === 'error' ? 'def two_sum(nums, target)\n    return []\n' : CORRECT;
+        const run = judge().run(TWO_SUM, CASES, source);
+        rmSync(other, { recursive: true, force: true });
+        expect((await run).status).toBe(outcome === 'success' ? 'passed' : 'compile-error');
+        expect(readdirSync(root)).toEqual(before);
+      } finally {
+        for (const [key, value] of Object.entries(previous)) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+        rmSync(other, { recursive: true, force: true });
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it('accepts the camelCase name LeetCode uses in its Solution class', async () => {
     const pasted = `

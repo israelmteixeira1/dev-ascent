@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 import * as sessionModule from '../auth/session';
@@ -149,11 +149,12 @@ describe('long attempt history', () => {
     const pending = new Promise<{ status: number; body: null }>((resolve) => {
       resolvePage = resolve;
     });
+    const pageRequest = vi.fn(() => pending);
     mockApi({
       'GET /api/me': SIGNED_IN,
       'GET /api/arena/problems/two-sum': { body: { ...TWO_SUM, attempts: [SAVED], attemptsTruncated: true } },
       'GET /api/arena/problems/other': { body: { ...TWO_SUM, slug: 'other', title: 'Other problem' } },
-      'GET /api/arena/problems/two-sum/attempts': () => pending,
+      'GET /api/arena/problems/two-sum/attempts': pageRequest,
     });
     function Navigate() {
       const navigate = useNavigate();
@@ -167,6 +168,7 @@ describe('long attempt history', () => {
     );
     await screen.findByRole('button', { name: /load more/i });
     await userEvent.click(screen.getByRole('button', { name: /load more/i }));
+    await waitFor(() => expect(pageRequest).toHaveBeenCalledTimes(1));
     await userEvent.click(screen.getByRole('button', { name: 'Other' }));
     await screen.findByRole('heading', { name: 'Other problem' });
     await act(async () => {
@@ -189,9 +191,10 @@ describe('long attempt history', () => {
       expire,
     };
     const spy = vi.spyOn(sessionModule, 'useSession').mockReturnValue(session);
+    const pageRequest = vi.fn(() => pending);
     mockApi({
       'GET /api/arena/problems/two-sum': { body: { ...TWO_SUM, attempts: [SAVED], attemptsTruncated: true } },
-      'GET /api/arena/problems/two-sum/attempts': () => pending,
+      'GET /api/arena/problems/two-sum/attempts': pageRequest,
     });
     const view = (show: boolean) => (
       <MemoryRouter initialEntries={['/arena/two-sum']}>
@@ -203,6 +206,7 @@ describe('long attempt history', () => {
     const rendered = render(view(true));
     await screen.findByRole('button', { name: /load more/i });
     await userEvent.click(screen.getByRole('button', { name: /load more/i }));
+    await waitFor(() => expect(pageRequest).toHaveBeenCalledTimes(1));
     if (change === 'account switch') {
       spy.mockReturnValue({ ...session, user: { id: 'user-2', name: 'Grace' } });
       rendered.rerender(view(true));
