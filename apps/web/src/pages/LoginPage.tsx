@@ -29,6 +29,11 @@ export function LoginPage() {
         <h1>DevAscent</h1>
         <p className={styles.lead}>Practice for technical interviews, in English.</p>
       </header>
+      {session.expired && (
+        <p role="alert">
+          Your session expired. Unsaved local work may have been lost, and a pending save may still have taken effect.
+        </p>
+      )}
       {error && (
         <p className={styles.alert} role="alert">
           {error}

@@ -1,13 +1,29 @@
+import { MemoryRouter } from '../test/interview-router';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { DueSummary } from '@devascent/domain';
 import { nextAction } from './Journey';
-import { MemoryRouter } from 'react-router';
+import { useLocation } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { App } from '../App';
 import { mockApi, SIGNED_IN } from '../test/api';
 
 describe('home journey', () => {
+  it('preserves unrelated query parameters when changing track', async () => {
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/due': { body: empty } });
+    function Location() {
+      const location = useLocation();
+      return <output>{location.search}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/?track=general&foo=one&foo=two']}>
+        <App />
+        <Location />
+      </MemoryRouter>,
+    );
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Track' }), 'telnyx-ai-fde');
+    expect(screen.getByText('?track=telnyx-ai-fde&foo=one&foo=two')).toBeInTheDocument();
+  });
   it.each(['/arena', '/arena/two-sum', '/flashcards'])(
     'preserves the track in the home breadcrumb from %s',
     async (path) => {
@@ -420,6 +436,22 @@ const problem = (slug: string, reviewAt: string) => ({
 });
 
 describe('deterministic suggestions', () => {
+  it('prefers the chosen focus only when both activities are at the same priority', () => {
+    const both = {
+      ...empty,
+      flashcards: { due: 2, new: 1, decks: [] },
+      arena: { reviews: [problem('oldest', '2026-01-01')], unattempted: 1 },
+    };
+    expect(nextAction(both, 'arena')?.label).toBe('Review oldest');
+    expect(nextAction(both, 'arena')?.reason).toMatch(/focus/i);
+    expect(nextAction(both, 'flashcards')?.label).toBe('Review flashcards');
+    expect(nextAction({ ...both, flashcards: { due: 1, new: 1, decks: [] } }, 'flashcards')?.label).toBe(
+      'Review oldest',
+    );
+    const newWork = { ...both, flashcards: { due: 1, new: 1, decks: [] }, arena: { reviews: [], unattempted: 1 } };
+    expect(nextAction(newWork, 'arena')?.label).toBe('Explore Arena problems');
+    expect(nextAction({ ...newWork, arena: { reviews: [], unattempted: 0 } }, 'arena')?.label).toBe('Study flashcards');
+  });
   it('chooses the oldest Arena review over new cards and problems', () => {
     const result = nextAction({
       ...empty,

@@ -2,6 +2,9 @@ import { CSRF_HEADER, SESSION_USER_HEADER, type ApiErrorBody, type ApiErrorCode 
 
 // Per-document identity: retained after expiry so late autosaves cannot become unbound.
 let expectedUserId: string | undefined;
+export function isBoundSessionUser(id: string): boolean {
+  return expectedUserId === id;
+}
 export function bindSessionUser(id: string): void {
   expectedUserId = id;
 }

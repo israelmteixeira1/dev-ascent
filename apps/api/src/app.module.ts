@@ -11,6 +11,7 @@ import { AppConfig, type Env } from './config/env';
 import { DatabaseModule } from './db/database.module';
 import { DueModule } from './due/due.module';
 import { FlashcardsModule } from './flashcards/flashcards.module';
+import { FocusModule } from './focus/focus.module';
 import { HealthController } from './health/health.controller';
 import { InterviewModule } from './interview/interview.module';
 
@@ -39,6 +40,7 @@ export class AppModule {
         AuthModule,
         AttemptsModule,
         FlashcardsModule,
+        FocusModule,
         ArenaModule,
         DueModule,
         ...(config.interviewEnabled ? [InterviewModule] : []),

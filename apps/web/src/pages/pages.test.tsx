@@ -1,7 +1,8 @@
+import { MemoryRouter } from '../test/interview-router';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { Route, Routes } from 'react-router';
 import { emptyGraph, type Attempt, type AttemptSummary } from '@devascent/domain';
 import { App } from '../App';
 import { ErrorBoundary, RouteErrorBoundary } from '../ErrorBoundary';

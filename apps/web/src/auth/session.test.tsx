@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from '../test/interview-router';
 import { App } from '../App';
+import { LoginPage } from '../pages/LoginPage';
+import { SessionProvider, useSession } from './session';
 import { callsOf, mockApi, SIGNED_IN, SIGNED_OUT } from '../test/api';
 
 const renderAt = (path: string) =>
@@ -100,6 +102,98 @@ describe('session', () => {
     const calls = callsOf(spy);
     expect(calls.find((call) => call.path === '/api/me')!.headers.get('x-devascent-user')).toBeNull();
     expect(calls.find((call) => call.path === '/api/auth/logout')!.headers.get('x-devascent-user')).toBe('user-1');
+  });
+
+  it('expires with a warning when logout returns 401', async () => {
+    mockApi({ 'GET /api/me': SIGNED_IN, 'POST /api/auth/logout': SIGNED_OUT });
+    renderAt('/');
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your session expired');
+    expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toBeInTheDocument();
+  });
+
+  it('ignores a delayed logout 401 after another account starts', async () => {
+    let finish!: (reply: typeof SIGNED_OUT) => void;
+    let bootstraps = 0;
+    const spy = mockApi({
+      'GET /api/me': () => (++bootstraps === 1 ? SIGNED_IN : { body: { user: { id: 'user-2', name: 'Grace' } } }),
+      'POST /api/auth/logout': () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    function Account() {
+      const { user, expired, signOut } = useSession();
+      return (
+        <>
+          <p>{user?.name ?? (expired ? 'Expired' : 'No user')}</p>
+          <button onClick={() => void signOut()}>Sign out</button>
+        </>
+      );
+    }
+    const old = render(
+      <SessionProvider>
+        <Account />
+      </SessionProvider>,
+    );
+    await screen.findByText('Ada Lovelace');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(finish).toBeDefined());
+    const current = render(
+      <SessionProvider>
+        <Account />
+      </SessionProvider>,
+    );
+    await screen.findByText('Grace');
+    act(() => finish(SIGNED_OUT));
+    expect(screen.getByText('Grace')).toBeInTheDocument();
+    expect(screen.getByText('Ada Lovelace')).toBeInTheDocument();
+    expect(screen.queryByText('Expired')).not.toBeInTheDocument();
+    expect(
+      callsOf(spy)
+        .find((call) => call.path === '/api/auth/logout')
+        ?.headers.get('x-devascent-user'),
+    ).toBe('user-1');
+    old.unmount();
+    current.unmount();
+  });
+
+  it('keeps account selection available if another request expires the session during logout', async () => {
+    let finish!: (reply: typeof SIGNED_OUT) => void;
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'POST /api/auth/logout': () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    function Account() {
+      const { user, signOut, expire } = useSession();
+      return user ? (
+        <>
+          <button onClick={() => void signOut()}>Sign out</button>
+          <button onClick={expire}>Expire</button>
+        </>
+      ) : (
+        <LoginPage />
+      );
+    }
+    render(
+      <MemoryRouter>
+        <SessionProvider>
+          <Account />
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(finish).toBeDefined());
+    await userEvent.click(screen.getByRole('button', { name: 'Expire' }));
+    expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toHaveAttribute(
+      'href',
+      '/api/auth/github?next=%2F',
+    );
+    act(() => finish(SIGNED_OUT));
+    expect(screen.getByRole('link', { name: 'Sign in with GitHub' })).toBeVisible();
   });
 
   it('signs out', async () => {

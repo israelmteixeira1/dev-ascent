@@ -1,6 +1,7 @@
+import { MemoryRouter } from '../test/interview-router';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DeckSummary, DueCards, StudyCard } from '@devascent/domain';
 import { App } from '../App';

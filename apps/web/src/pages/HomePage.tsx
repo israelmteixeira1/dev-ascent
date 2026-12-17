@@ -17,7 +17,7 @@ export function HomePage() {
   const [signOutFailed, setSignOutFailed] = useState(false);
   const onSignOut = () => {
     setSignOutFailed(false);
-    void signOut().then((done) => setSignOutFailed(!done));
+    void signOut().then((done) => setSignOutFailed(done === false));
   };
 
   return (

@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter } from './test/interview-router';
 import { expect, it, vi } from 'vitest';
 import { App } from './App';
 

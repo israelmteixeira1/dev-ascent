@@ -1,6 +1,7 @@
+import { MemoryRouter } from '../test/interview-router';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
+import { Route, Routes, useNavigate } from 'react-router';
 import * as sessionModule from '../auth/session';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArenaProblem, ProblemAttempt, ProblemSummary, RunReport } from '@devascent/domain';
@@ -188,6 +189,7 @@ describe('long attempt history', () => {
       status: 'signed-in' as const,
       user: { id: 'user-1', name: 'Ada' },
       signOut: () => Promise.resolve(true),
+      signOutPending: false,
       expire,
     };
     const spy = vi.spyOn(sessionModule, 'useSession').mockReturnValue(session);

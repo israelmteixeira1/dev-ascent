@@ -66,6 +66,24 @@ export const users = pgTable(
   ],
 );
 
+/** Null rows retain versions, preventing stale writes after removal. */
+export const userFocus = pgTable(
+  'user_focus',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    track: text('track').notNull(),
+    focus: text('focus').$type<'flashcards' | 'arena'>(),
+    version: integer('version').notNull(),
+  },
+  (t) => [
+    unique('user_focus_user_track_unique').on(t.userId, t.track),
+    check('user_focus_focus_check', sql`${t.focus} in ('flashcards', 'arena')`),
+    check('user_focus_version_check', sql`${t.version} > 0`),
+  ],
+);
+
 /** Only the SHA-256 of the session token is stored: a leaked table does not hand out sessions. */
 export const sessions = pgTable(
   'sessions',

@@ -13,6 +13,7 @@ export * from './contract/api';
 export * from './contract/arena';
 export * from './contract/attempts';
 export * from './contract/due';
+export * from './contract/focus';
 export * from './contract/flashcards';
 export * from './contract/interview';
 export * from './contract/interview-catalog';

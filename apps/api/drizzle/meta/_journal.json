@@ -71,6 +71,13 @@
       "when": 1796613395903,
       "tag": "0009_stale_silver_centurion",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797476843559,
+      "tag": "0010_smart_skrulls",
+      "breakpoints": true
     }
   ]
 }
