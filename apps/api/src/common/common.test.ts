@@ -70,6 +70,12 @@ describe('API foundation', () => {
     expect(JSON.stringify(res.body)).not.toContain('hunter2');
   });
 
+  it('sanitizes untrusted HTTP conflict messages and details', async () => {
+    const res = await http().get('/api/probe/conflict');
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ error: { code: 'conflict', message: 'The request conflicts with the current state.' } });
+  });
+
   it('limits requests per route', async () => {
     await http().get('/api/probe/limited').expect(200);
     await http().get('/api/probe/limited').expect(200);

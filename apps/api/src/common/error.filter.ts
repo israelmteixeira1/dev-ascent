@@ -9,6 +9,7 @@ const BY_STATUS: Record<number, { code: ApiErrorCode; message: string }> = {
   401: { code: 'unauthorized', message: 'Sign in to continue.' },
   403: { code: 'forbidden', message: 'This request is not allowed.' },
   404: { code: 'not_found', message: 'Not found.' },
+  409: { code: 'conflict', message: 'The request conflicts with the current state.' },
   413: { code: 'payload_too_large', message: 'The request is too large.' },
   429: { code: 'rate_limited', message: 'Too many requests. Try again in a minute.' },
   503: { code: 'service_unavailable', message: 'The service is unavailable. Try again in a moment.' },

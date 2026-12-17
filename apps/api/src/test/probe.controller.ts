@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../common/public.decorator';
 
@@ -15,6 +15,12 @@ export class ProbeController {
   @Get('boom')
   boom(): never {
     throw new Error('password hunter2');
+  }
+
+  @Public()
+  @Get('conflict')
+  conflict(): never {
+    throw new ConflictException({ message: 'untrusted secret', details: { password: 'hunter2' } });
   }
 
   @Public()

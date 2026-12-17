@@ -7,6 +7,7 @@ export const API_ERROR_CODES = [
   'unauthorized',
   'forbidden',
   'not_found',
+  'conflict',
   'draft_conflict',
   'attempt_submitted',
   'judge_busy',
