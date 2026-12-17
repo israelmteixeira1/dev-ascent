@@ -1,6 +1,14 @@
 import type { INestApplication } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { CSRF_HEADER, emptyGraph, type ArchitectureGraph, type Attempt, type AttemptSummary } from '@devascent/domain';
+import { sql } from 'drizzle-orm';
+import {
+  CSRF_HEADER,
+  emptyGraph,
+  resumeDraftResponseSchema,
+  type ArchitectureGraph,
+  type Attempt,
+  type AttemptSummary,
+} from '@devascent/domain';
 import { UsersService } from '../auth/users.service';
 import { createTestApp, http } from '../test/app';
 import { openTestDb, type TestDb } from '../test/db';
@@ -76,6 +84,41 @@ describe('attempts in PostgreSQL (CI)', () => {
     expect(
       (await http(app).get('/api/attempts').set('Cookie', bob.cookie).set('x-devascent-user', bob.userId)).body,
     ).toEqual([]);
+  });
+
+  it('resumes only the latest eligible owned draft with deterministic ties', async () => {
+    const alice = await signIn('1');
+    const bob = await signIn('2');
+    const a = await store.insert(alice.userId, 'payment-gateway');
+    const b = await store.insert(alice.userId, 'payment-gateway');
+    const older = await store.insert(alice.userId, 'payment-gateway');
+    const removed = await store.insert(alice.userId, 'removed-challenge');
+    const submitted = await store.insert(alice.userId, 'payment-gateway');
+    const other = await store.insert(bob.userId, 'payment-gateway');
+    const [maxId, tie1, tie2] = [a.id, b.id, older.id].sort().reverse();
+    await ctx.db.execute(sql`update attempts set updated_at = '2026-01-01' where id = ${maxId}`);
+    await ctx.db.execute(sql`update attempts set updated_at = '2026-01-02' where id in (${tie1}, ${tie2})`);
+    await ctx.db.execute(
+      sql`update attempts set updated_at = '2026-01-03', status = 'submitted' where id = ${submitted.id}`,
+    );
+    await ctx.db.execute(sql`update attempts set updated_at = '2026-01-04' where id in (${removed.id}, ${other.id})`);
+    const get = (u: typeof alice) =>
+      http(app).get('/api/attempts/resume').set('Cookie', u.cookie).set('x-devascent-user', u.userId);
+    const before = await ctx.db.execute(sql`select * from attempts order by id`);
+    const response = await get(alice);
+    expect(resumeDraftResponseSchema.safeParse(response.body).success).toBe(true);
+    expect((await ctx.db.execute(sql`select * from attempts order by id`)).rows).toEqual(before.rows);
+    expect(response.status).toBe(200);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    const responseAttempt = (response.body as { attempt: AttemptSummary }).attempt;
+    expect(responseAttempt.id).toBe(tie1);
+    expect(Object.keys(responseAttempt).sort()).toEqual(['challengeSlug', 'createdAt', 'id', 'status', 'updatedAt']);
+    expect(((await get(bob)).body as { attempt: AttemptSummary }).attempt.id).toBe(other.id);
+    await ctx.db.execute(sql`delete from attempts where user_id = ${bob.userId}`);
+    expect((await get(bob)).body).toEqual({ attempt: null });
+    const anonymous = await http(app).get('/api/attempts/resume');
+    expect(anonymous.status).toBe(401);
+    expect(anonymous.headers['cache-control']).toBe('private, no-store');
   });
 
   it('rejects invalid draft text without changing saved data', async () => {

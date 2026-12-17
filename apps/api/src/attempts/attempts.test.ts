@@ -137,6 +137,26 @@ describe('attempts API', () => {
     ]);
   });
 
+  it('returns the latest resumable known draft without its content', async () => {
+    const first = await create();
+    const removed = await store.insert(account.id, 'removed-challenge');
+    const submitted = await create();
+    store.rows.find((row) => row.id === submitted.id)!.status = 'submitted';
+    const res = await http(app).get('/api/attempts/resume').set('Cookie', COOKIE).set('x-devascent-user', account.id);
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('private, no-store');
+    expect(res.body).toEqual({
+      attempt: {
+        id: first.id,
+        challengeSlug: first.challengeSlug,
+        status: 'draft',
+        createdAt: first.createdAt,
+        updatedAt: first.updatedAt,
+      },
+    });
+    expect(removed.id).not.toBe(first.id);
+  });
+
   // Final review: the body limit must hold every draft the contract accepts. A control character is
   // escaped as \u0001 in JSON, 6 bytes per character: the worst case for every text field at its limit.
   it('accepts the largest valid draft', async () => {

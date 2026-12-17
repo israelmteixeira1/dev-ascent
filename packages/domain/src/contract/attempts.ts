@@ -20,6 +20,20 @@ export const saveDraftRequestSchema = z.object({
 });
 export type SaveDraftRequest = z.infer<typeof saveDraftRequestSchema>;
 
+/** Metadata returned by the global resume endpoint, independent of create input. */
+export const resumeDraftResponseSchema = z.object({
+  attempt: z
+    .object({
+      id: z.uuid(),
+      challengeSlug: z.string().regex(/^[a-z0-9-]{1,64}$/),
+      status: z.literal('draft'),
+      createdAt: z.iso.datetime(),
+      updatedAt: z.iso.datetime(),
+    })
+    .nullable(),
+});
+export type ResumeDraftResponse = z.infer<typeof resumeDraftResponseSchema>;
+
 export type AttemptSummary = {
   id: string;
   challengeSlug: string;

@@ -5,6 +5,7 @@ import { useSession } from '../auth/session';
 import { useInterviewCapability } from '../auth/interview-capability';
 import styles from './pages.module.css';
 import { Journey } from './Journey';
+import { ResumeDraft } from './ResumeDraft';
 
 export function HomePage() {
   const { user, signOut } = useSession();
@@ -37,6 +38,7 @@ export function HomePage() {
         )}
       </header>
       <Journey />
+      <ResumeDraft key={user?.id} />
       {capability.status === 'error' && (
         <p role="status">
           Could not check interview availability.{' '}
@@ -45,6 +47,8 @@ export function HomePage() {
           </button>
         </p>
       )}
+      <h2>Choose an activity</h2>
+      <p>Choose any area below to practice.</p>
       <ul className={styles.cards}>
         {capability.status === 'on' && (
           <li>

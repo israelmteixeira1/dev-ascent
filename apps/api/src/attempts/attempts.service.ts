@@ -1,6 +1,14 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
-import type { Attempt, AttemptSummary, DraftConflictDetails, SavedDraft, SaveDraftRequest } from '@devascent/domain';
+import {
+  resumeDraftResponseSchema,
+  type Attempt,
+  type AttemptSummary,
+  type DraftConflictDetails,
+  type ResumeDraftResponse,
+  type SavedDraft,
+  type SaveDraftRequest,
+} from '@devascent/domain';
 import { CatalogService } from '../catalog/catalog.service';
 import { ApiException } from '../common/api-exception';
 import { ATTEMPTS_STORE, type AttemptRow, type AttemptsStore, type AttemptSummaryRow } from './attempts.repository';
@@ -36,6 +44,11 @@ export class AttemptsService {
 
   async list(userId: string): Promise<AttemptSummary[]> {
     return (await this.store.listByUser(userId)).map(toSummary);
+  }
+
+  async latestDraft(userId: string): Promise<ResumeDraftResponse['attempt']> {
+    const row = await this.store.latestDraft(userId, this.catalog.challengeSlugs());
+    return resumeDraftResponseSchema.parse({ attempt: row ? toSummary(row) : null }).attempt;
   }
 
   /** Another user's attempt answers 404, exactly like one that does not exist. */

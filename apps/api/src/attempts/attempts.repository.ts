@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { emptyGraph, type SaveDraftRequest } from '@devascent/domain';
 import { DB, type Db } from '../db/database.module';
 import { attempts } from '../db/schema';
@@ -13,6 +13,7 @@ export interface AttemptsStore {
   insert(userId: string, challengeSlug: string): Promise<AttemptRow>;
   /** Most recently updated first. Summaries only: listing never loads every draft graph. */
   listByUser(userId: string): Promise<AttemptSummaryRow[]>;
+  latestDraft(userId: string, slugs: string[]): Promise<AttemptSummaryRow | null>;
   findOwned(userId: string, id: string): Promise<AttemptRow | null>;
   /** Saves only if the row is still a draft at `expectedRowVersion`; null when nothing matched. */
   updateDraft(userId: string, id: string, draft: DraftContent, expectedRowVersion: number): Promise<AttemptRow | null>;
@@ -44,6 +45,23 @@ export class AttemptsRepository implements AttemptsStore {
       .from(attempts)
       .where(eq(attempts.userId, userId))
       .orderBy(desc(attempts.updatedAt));
+  }
+
+  async latestDraft(userId: string, slugs: string[]): Promise<AttemptSummaryRow | null> {
+    if (slugs.length === 0) return null;
+    const [row] = await this.db
+      .select({
+        id: attempts.id,
+        challengeSlug: attempts.challengeSlug,
+        status: attempts.status,
+        createdAt: attempts.createdAt,
+        updatedAt: attempts.updatedAt,
+      })
+      .from(attempts)
+      .where(and(eq(attempts.userId, userId), eq(attempts.status, 'draft'), inArray(attempts.challengeSlug, slugs)))
+      .orderBy(desc(attempts.updatedAt), desc(attempts.id))
+      .limit(1);
+    return row ?? null;
   }
 
   async findOwned(userId: string, id: string): Promise<AttemptRow | null> {

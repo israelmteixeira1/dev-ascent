@@ -45,6 +45,15 @@ export class FakeAttemptsStore implements AttemptsStore {
     );
   }
 
+  async latestDraft(userId: string, slugs: string[]): Promise<AttemptSummaryRow | null> {
+    const rows = await this.listByUser(userId);
+    return (
+      rows
+        .filter((row) => row.status === 'draft' && slugs.includes(row.challengeSlug))
+        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || b.id.localeCompare(a.id))[0] ?? null
+    );
+  }
+
   findOwned(userId: string, id: string): Promise<AttemptRow | null> {
     const row = this.rows.find((r) => r.id === id && r.userId === userId);
     return Promise.resolve(row ? { ...row } : null);

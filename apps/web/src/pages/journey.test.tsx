@@ -47,6 +47,337 @@ describe('home journey', () => {
     );
     expect(screen.getByRole('link', { name: /^LeetCode Arena/ })).toHaveAttribute('href', '/arena?track=telnyx-ai-fde');
   });
+  it('offers activities without implying a recommendation when empty', async () => {
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/due': { body: empty } });
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Choose an activity' })).toBeInTheDocument();
+    expect(screen.queryByText(/ignore the suggestion/i)).not.toBeInTheDocument();
+  });
+  it('offers the latest saved global draft even when the next action fails', async () => {
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/due': { status: 503 },
+      'GET /api/attempts/resume': {
+        body: {
+          attempt: {
+            id: '1c92b6bb-cf16-4f4b-8357-2525c6e5ae0a',
+            challengeSlug: 'payment-gateway',
+            status: 'draft',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            updatedAt: '2026-01-02T00:00:00.000Z',
+          },
+        },
+      },
+    });
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText(/Your next action could not be loaded/)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Resume.*Payment Gateway/i })).toHaveAttribute(
+      'href',
+      '/system-design/payment-gateway/attempts/1c92b6bb-cf16-4f4b-8357-2525c6e5ae0a',
+    );
+    expect(screen.getByText(/Last saved/)).toBeInTheDocument();
+    expect(screen.getByText(/not specific to your track/i)).toBeInTheDocument();
+  });
+  it('explains a newer server catalog without a futile retry', async () => {
+    let calls = 0;
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/due': { body: empty },
+      'GET /api/attempts/resume': () => {
+        calls++;
+        return {
+          body: {
+            attempt: {
+              id: '1c92b6bb-cf16-4f4b-8357-2525c6e5ae0a',
+              challengeSlug: 'new-server-challenge',
+              status: 'draft',
+              createdAt: '2026-01-01T00:00:00.000Z',
+              updatedAt: '2026-01-02T00:00:00.000Z',
+            },
+          },
+        };
+      },
+    });
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    const message = await screen.findByText(/reload the page/i);
+    expect(message).toHaveAttribute('role', 'status');
+    expect(within(message).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(calls).toBe(1);
+  });
+  it.each(['success', 'failure'] as const)('preserves keyboard focus during and after a retry: %s', async (outcome) => {
+    let resolve!: (value: { status?: number; body?: unknown }) => void;
+    let calls = 0;
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/due': { body: empty },
+      'GET /api/attempts/resume': () =>
+        ++calls === 1
+          ? { status: 503 }
+          : new Promise((r) => {
+              resolve = r;
+            }),
+    });
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    const error = await screen.findByText(/Your saved draft could not be loaded/);
+    const button = within(error).getByRole('button', { name: 'Try again' });
+    const user = userEvent.setup();
+    for (let i = 0; i < 10 && document.activeElement !== button; i++) await user.tab();
+    expect(button).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(calls).toBe(2));
+    expect(button).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(calls).toBe(2);
+    await act(async () => {
+      resolve(outcome === 'success' ? { body: { attempt: null } } : { status: 503 });
+      await Promise.resolve();
+    });
+    expect(button).toHaveFocus();
+    if (outcome === 'success')
+      expect(await screen.findByText('No saved System Design drafts yet.')).toBeInTheDocument();
+    else expect(await screen.findByText(/Your saved draft could not be loaded/)).toBeInTheDocument();
+  });
+  it('does not steal focus when the user tabs away while retrying', async () => {
+    let resolve!: (value: { body: unknown }) => void;
+    let calls = 0;
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/due': { body: empty },
+      'GET /api/attempts/resume': () =>
+        ++calls === 1
+          ? { status: 503 }
+          : new Promise((r) => {
+              resolve = r;
+            }),
+    });
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    const button = within(await screen.findByText(/Your saved draft could not be loaded/)).getByRole('button', {
+      name: 'Try again',
+    });
+    const user = userEvent.setup();
+    for (let i = 0; i < 10 && document.activeElement !== button; i++) await user.tab();
+    expect(button).toHaveFocus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(calls).toBe(2));
+    await user.tab();
+    const next = document.activeElement;
+    expect(next).not.toBe(button);
+    await act(async () => {
+      resolve({ body: { attempt: null } });
+      await Promise.resolve();
+    });
+    expect(next).toHaveFocus();
+  });
+  it('retries a draft failure independently and distinguishes an empty result', async () => {
+    let calls = 0;
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/due': { body: empty },
+      'GET /api/attempts/resume': () => (++calls === 1 ? { status: 503 } : { body: { attempt: null } }),
+    });
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    const error = await screen.findByText(/Your saved draft could not be loaded/);
+    expect(error).toHaveAttribute('role', 'status');
+    const user = userEvent.setup();
+    const button = within(error).getByRole('button', { name: 'Try again' });
+    for (let i = 0; i < 10 && document.activeElement !== button; i++) await user.tab();
+    expect(button).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText('No saved System Design drafts yet.')).toBeInTheDocument();
+  });
+  it.each([
+    ['null response', null],
+    [
+      'non UUID id',
+      {
+        attempt: {
+          id: 'abc',
+          challengeSlug: 'payment-gateway',
+          status: 'draft',
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      },
+    ],
+    [
+      'non ISO date',
+      {
+        attempt: {
+          id: '1c92b6bb-cf16-4f4b-8357-2525c6e5ae0a',
+          challengeSlug: 'payment-gateway',
+          status: 'draft',
+          createdAt: 'January 1, 2026',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      },
+    ],
+    ['missing attempt', {}],
+    ['invalid attempt', { attempt: { id: 'secret-draft', challengeSlug: 'payment-gateway', status: 'draft' } }],
+    [
+      'unsafe path',
+      {
+        attempt: {
+          id: '..',
+          challengeSlug: 'payment-gateway',
+          status: 'draft',
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      },
+    ],
+    [
+      'invalid date',
+      {
+        attempt: {
+          id: '1c92b6bb-cf16-4f4b-8357-2525c6e5ae0a',
+          challengeSlug: 'payment-gateway',
+          status: 'draft',
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: 'not-a-date',
+        },
+      },
+    ],
+    [
+      'submitted attempt',
+      {
+        attempt: {
+          id: '1c92b6bb-cf16-4f4b-8357-2525c6e5ae0a',
+          challengeSlug: 'payment-gateway',
+          status: 'submitted',
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      },
+    ],
+  ])('treats a malformed %s as a retryable error without exposing content', async (_label, body) => {
+    let calls = 0;
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/due': { body: empty },
+      'GET /api/attempts/resume': () => (++calls === 1 ? { body } : { body: { attempt: null } }),
+    });
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    const error = await screen.findByText(/Your saved draft could not be loaded/);
+    expect(screen.queryByText('No saved System Design drafts yet.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/secret-draft/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Resume.*Payment Gateway/i })).not.toBeInTheDocument();
+    await userEvent.click(within(error).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No saved System Design drafts yet.')).toBeInTheDocument();
+  });
+  it.each(['401', '200'] as const)('ignores a late draft %s after changing accounts', async (reply) => {
+    let resolve!: (value: { status?: number; body?: unknown }) => void;
+    let calls = 0;
+    let account = 0;
+    mockApi({
+      'GET /api/me': () => (account++ === 0 ? SIGNED_IN : { body: { user: { id: 'user-2', name: 'Bob' } } }),
+      'GET /api/due': { body: empty },
+      'GET /api/attempts/resume': () =>
+        ++calls === 1
+          ? new Promise((r) => {
+              resolve = r;
+            })
+          : { body: { attempt: null } },
+    });
+    const first = render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(resolve).toBeTypeOf('function'));
+    first.unmount();
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    await screen.findByText('No saved System Design drafts yet.');
+    await act(async () => {
+      resolve(
+        reply === '401'
+          ? { status: 401 }
+          : {
+              body: {
+                attempt: {
+                  id: '1c92b6bb-cf16-4f4b-8357-2525c6e5ae0a',
+                  challengeSlug: 'payment-gateway',
+                  status: 'draft',
+                  createdAt: '2026-01-01T00:00:00.000Z',
+                  updatedAt: '2026-01-02T00:00:00.000Z',
+                },
+              },
+            },
+      );
+      await Promise.resolve();
+    });
+    expect(screen.getByText('Signed in as Bob')).toBeInTheDocument();
+    expect(screen.getByText('No saved System Design drafts yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Resume.*Payment Gateway/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Sign in with GitHub' })).not.toBeInTheDocument();
+  });
+  it('keeps the global draft request across track changes and handles its current 401', async () => {
+    let resolve!: (value: { status: number }) => void;
+    let calls = 0;
+    mockApi({
+      'GET /api/me': SIGNED_IN,
+      'GET /api/due': { body: empty },
+      'GET /api/attempts/resume': () => {
+        calls++;
+        return new Promise((r) => {
+          resolve = r;
+        });
+      },
+    });
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(resolve).toBeTypeOf('function'));
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Track' }), 'telnyx-ai-fde');
+    expect(calls).toBe(1);
+    await act(async () => {
+      resolve({ status: 401 });
+      await Promise.resolve();
+    });
+    expect(await screen.findByRole('link', { name: 'Sign in with GitHub' })).toBeInTheDocument();
+  });
+  it('expires the session on a current draft 401', async () => {
+    mockApi({ 'GET /api/me': SIGNED_IN, 'GET /api/due': { body: empty }, 'GET /api/attempts/resume': { status: 401 } });
+    render(
+      <MemoryRouter>
+        <App />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('link', { name: 'Sign in with GitHub' })).toBeInTheDocument();
+  });
   it('suggests a due review before new work and explains why', async () => {
     mockApi({
       'GET /api/me': SIGNED_IN,

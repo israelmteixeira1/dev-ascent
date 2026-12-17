@@ -4,6 +4,7 @@ import {
   saveDraftRequestSchema,
   type Attempt,
   type AttemptSummary,
+  type ResumeDraftResponse,
   type SavedDraft,
   type SessionUser,
 } from '@devascent/domain';
@@ -23,6 +24,11 @@ export class AttemptsController {
   @Get()
   list(@CurrentUser() user: SessionUser): Promise<AttemptSummary[]> {
     return this.attempts.list(user.id);
+  }
+
+  @Get('resume')
+  async latestDraft(@CurrentUser() user: SessionUser): Promise<ResumeDraftResponse> {
+    return { attempt: await this.attempts.latestDraft(user.id) };
   }
 
   @Get(':id')

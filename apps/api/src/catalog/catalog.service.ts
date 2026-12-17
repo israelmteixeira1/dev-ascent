@@ -17,6 +17,9 @@ const CHALLENGES: ReadonlyMap<string, Challenge> = new Map(
 
 @Injectable()
 export class CatalogService {
+  challengeSlugs(): string[] {
+    return [...CHALLENGES.keys()];
+  }
   findChallenge(slug: string): Challenge | undefined {
     return CHALLENGES.get(slug);
   }
